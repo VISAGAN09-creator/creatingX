@@ -188,29 +188,32 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
 
   return (
     <>
-    <main className="relative z-[1] min-h-screen bg-[#111214] px-4 py-5 text-zinc-100 sm:px-7 sm:py-8 lg:px-10">
+    <main className="admin-workspace relative z-[1] min-h-screen bg-[var(--admin-ground)] px-4 py-5 text-zinc-100 sm:px-7 sm:py-8 lg:px-10">
       <section className="mx-auto w-full max-w-[1500px]">
-        <header className="mb-7 flex flex-col gap-5 border-b border-white/10 pb-6 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500">
+        <header className="admin-topbar">
+          <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500">
               <ShieldCheck size={15} aria-hidden="true" /> VARATAAA administration
             </div>
-            <h1 className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">Orders</h1>
-            <p className="mt-2 text-sm text-zinc-400">Manage fulfillment without changing verified payment records.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <span className="max-w-[220px] truncate text-zinc-500">{adminEmail || 'Authorized administrator'}</span>
-            <button type="button" onClick={onOpenInventory} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Inventory</button>
+          <nav aria-label="Administration"><button type="button" onClick={onOpenInventory} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Inventory</button>
             <button type="button" onClick={onExit} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Storefront</button>
             <button type="button" onClick={() => void onSignOut()} className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">
               <LogOut size={15} aria-hidden="true" /> Sign out
-            </button>
-          </div>
+            </button></nav>
+          <span className="max-w-[220px] truncate text-zinc-500">{adminEmail || 'Authorized administrator'}</span>
         </header>
+        <div className="admin-desk">
+        <header className="admin-title"><div><h1 className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">Orders</h1>
+            <p className="mt-2 text-sm text-zinc-400">Manage fulfillment without changing verified payment records.</p></div><div className="admin-page-actions"><Button type="button" variant="outline" onClick={() => void exportOrders()} disabled={exporting} className="border-white/20 bg-transparent text-zinc-100 hover:bg-white/10 hover:text-white">
+              {exporting ? <LoaderCircle className="mr-2 animate-spin" size={15} aria-hidden="true" /> : <Download className="mr-2" size={15} aria-hidden="true" />}
+              {exporting ? 'Exporting' : 'Export as CSV'}
+            </Button>
+            <Button type="button" onClick={() => setWalkInOpen(true)} className="bg-white text-black hover:bg-zinc-200">+ Create Order</Button></div></header>
 
-        <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-3 text-sm font-medium text-zinc-300">
+        <div className="admin-query"><label className="relative block">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" size={16} aria-hidden="true" />
+            <input aria-label="Search orders" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by order ID, customer, email, or phone" className="h-11 w-full rounded-lg border border-white/15 bg-[var(--admin-panel)] pl-9 pr-10 text-sm text-white outline-none transition focus:border-white/50" />
+            {search && <button type="button" onClick={() => setSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white" aria-label="Clear order search"><X size={16} /></button>}
+          </label><label className="flex items-center gap-3 text-sm font-medium text-zinc-300">
               Fulfillment status
               <select
                 value={filter}
@@ -220,42 +223,25 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
                   setExpandedOrderId(null);
                 }}
                 disabled={saving || exporting}
-                className="min-h-10 rounded-lg border border-white/15 bg-[#1a1b1f] px-3 text-sm text-white outline-none transition focus:border-white/50 focus:ring-2 focus:ring-white/15 disabled:cursor-not-allowed disabled:opacity-60"
+                className="min-h-10 rounded-lg border border-white/15 bg-[var(--admin-field)] px-3 text-sm text-white outline-none transition focus:border-white/50 focus:ring-2 focus:ring-white/15 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {filterOptions.map((option) => <option key={option} value={option}>{filterLabels[option]}</option>)}
               </select>
-            </label>
-            <Button type="button" variant="outline" onClick={() => void exportOrders()} disabled={exporting} className="border-white/20 bg-transparent text-zinc-100 hover:bg-white/10 hover:text-white">
-              {exporting ? <LoaderCircle className="mr-2 animate-spin" size={15} aria-hidden="true" /> : <Download className="mr-2" size={15} aria-hidden="true" />}
-              {exporting ? 'Exporting' : 'Export as CSV'}
-            </Button>
-            <Button type="button" onClick={() => setWalkInOpen(true)} className="bg-white text-black hover:bg-zinc-200">+ Create Order</Button>
-          </div>
-          <button
+            </label><button
             type="button"
             onClick={() => setRefreshKey((key) => key + 1)}
             disabled={loading || saving}
             className="inline-flex items-center justify-center gap-2 self-start rounded-lg px-3 py-2 text-sm text-zinc-400 transition hover:bg-white/5 hover:text-white disabled:cursor-not-allowed disabled:opacity-50 sm:self-auto"
           >
             <RefreshCw size={15} className={loading ? 'animate-spin' : ''} aria-hidden="true" /> Refresh
-          </button>
-        </div>
-
-        <div className="mb-5 max-w-xl">
-          <label className="relative block">
-            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" size={16} aria-hidden="true" />
-            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by order ID, customer, email, or phone" className="h-11 w-full rounded-lg border border-white/15 bg-[#17181b] pl-9 pr-10 text-sm text-white outline-none transition focus:border-white/50" />
-            {search && <button type="button" onClick={() => setSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white" aria-label="Clear order search"><X size={16} /></button>}
-          </label>
-        </div>
-
+          </button></div>
         <div aria-live="polite" className="mb-4 space-y-2">
           {notice && <p className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">{notice}</p>}
           {error && <p role="alert" className="rounded-lg border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-100">{error}</p>}
           {pendingCount > 0 && <p className="text-sm text-amber-200">{pendingCount} unsaved change{pendingCount === 1 ? '' : 's'}{visiblePendingCount !== pendingCount ? ' across filtered orders' : ''}.</p>}
         </div>
 
-        <div className="overflow-hidden rounded-xl border border-white/10 bg-[#17181b] shadow-2xl shadow-black/20">
+        <div className="overflow-hidden rounded-xl border border-white/10 bg-[var(--admin-panel)] shadow-2xl shadow-black/20">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1110px] border-collapse text-left text-sm">
               <thead className="border-b border-white/10 bg-white/[0.025] text-xs uppercase tracking-[0.12em] text-zinc-500">
@@ -323,7 +309,7 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
                           {order.isPending ? (
                             <span className="inline-flex rounded-full border border-zinc-400/40 bg-zinc-400/10 px-2.5 py-1 text-xs font-medium text-zinc-200">Pending</span>
                           ) : isEditing ? (
-                            <label className="block"><span className="sr-only">Fulfillment status for {order.orderId}</span><select value={proposedStatus} onChange={(event) => setPendingStatus(order, event.target.value as FulfillmentStatus)} disabled={saving} className="min-h-9 rounded-md border border-white/20 bg-[#111214] px-2 text-sm text-white outline-none focus:border-white/50 disabled:opacity-50">{statuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}</select></label>
+                            <label className="block"><span className="sr-only">Fulfillment status for {order.orderId}</span><select value={proposedStatus} onChange={(event) => setPendingStatus(order, event.target.value as FulfillmentStatus)} disabled={saving} className="min-h-9 rounded-md border border-white/20 bg-[var(--admin-ground)] px-2 text-sm text-white outline-none focus:border-white/50 disabled:opacity-50">{statuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}</select></label>
                           ) : <div><span className={cn('inline-flex rounded-full border px-2.5 py-1 text-xs font-medium', statusClass(proposedStatus))}>{statusLabels[proposedStatus]}</span>{pending[order.orderId] && <p className="mt-1.5 text-xs text-amber-200">Unsaved change</p>}</div>}
                         </td>
                       </tr>
@@ -335,7 +321,7 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
             </table>
           </div>
         </div>
-      </section>
+      </div></section>
     </main>
     {walkInOpen && <WalkInOrderForm onClose={() => { setWalkInOpen(false); setRefreshKey((key) => key + 1); }} onCreated={() => setNotice('Walk-in order created successfully.')} />}
     </>

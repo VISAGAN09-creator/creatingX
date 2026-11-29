@@ -1,0 +1,148 @@
+/* Hallmark v2 | app screen | VARATAAA administration | Console | graphite and amber */
+/* Full-width tables share a navigation band. Search and filters sit above the records. */
+:root {
+  --admin-ground: #171819;
+  --admin-panel: #242527;
+  --admin-field: #303235;
+  --admin-paper: #f3f0e4;
+  --admin-ink: #202123;
+  --admin-muted: #535456;
+  --admin-secondary: #b9babd;
+  --admin-rule: #aaa9a2;
+  --admin-accent: #ffd184;
+}
+
+.admin-workspace > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(1.25rem, 2.5vw, 3rem);
+  max-width: 100rem;
+}
+.admin-desk { min-width: 0; }
+.admin-topbar {
+  align-self: start;
+  display: grid;
+  gap: 1.25rem;
+  background: var(--admin-panel);
+  border-radius: .75rem;
+  padding: 1.25rem;
+}
+.admin-topbar > div {
+  margin: 0;
+  color: var(--admin-paper);
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: .875rem;
+}
+.admin-topbar > div svg { color: var(--admin-accent); flex-shrink: 0; }
+.admin-topbar nav { display: flex; flex-wrap: wrap; gap: .5rem; }
+.admin-topbar nav button {
+  min-height: 2.75rem;
+  text-align: left;
+}
+.admin-topbar nav button:hover { background: var(--admin-field); color: var(--admin-paper); }
+.admin-topbar > span { font-size: .8125rem; max-width: 100%; }
+.admin-title {
+  border-bottom: 1px solid var(--admin-field);
+  padding: .5rem 0 1.25rem;
+  margin-bottom: 1.5rem;
+}
+.admin-title h1 {
+  color: var(--admin-paper);
+  font-size: clamp(2rem, 4vw, 3.25rem);
+  line-height: 1.05;
+  letter-spacing: -.045em;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.admin-title p { color: var(--admin-secondary); }
+.admin-workspace thead { text-transform: none; letter-spacing: normal; }
+.admin-wordmark { font-weight: 700; }
+.admin-page-actions, .admin-query {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem;
+}
+.admin-page-actions { margin-top: 1rem; }
+.admin-query { margin-bottom: 1rem; }
+.admin-query > label:first-child { flex: 1 1 22rem; min-width: 0; }
+.admin-query > button { margin-left: auto; }
+.admin-topbar nav { font-size: .875rem; }
+@media (min-width: 60rem) {
+  .admin-topbar {
+    grid-template-columns: auto 1fr minmax(0, auto);
+    align-items: center;
+    padding: .75rem 1.25rem;
+  }
+  .admin-topbar > span { max-width: 14rem; }
+  .admin-title { display: flex; gap: 1rem; align-items: end; justify-content: space-between; }
+  .admin-page-actions { margin: 0; }
+}
+@media (max-width: 40rem) {
+  .admin-topbar { gap: .625rem; padding: .875rem; }
+  .admin-query > label:first-child { flex-basis: 100%; }
+  .admin-query > label { flex-wrap: wrap; }
+}
+@media (min-width: 42rem) {
+  .admin-signin.admin-signin[role="dialog"] {
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1fr);
+    max-width: 45rem;
+    align-items: center;
+  }
+  .admin-signin .admin-signin-heading {
+    align-self: stretch;
+    align-content: center;
+    border-bottom: 0;
+    border-right: 1px solid var(--admin-rule);
+    padding: 0 1.5rem 0 0;
+  }
+}
+.admin-workspace .text-zinc-500 { color: var(--admin-secondary); }
+.admin-workspace thead { background: var(--admin-field); }
+.admin-workspace td { font-variant-numeric: tabular-nums; }
+.admin-workspace button.bg-white {
+  background: var(--admin-accent);
+  color: var(--admin-ink);
+}
+.admin-workspace button.bg-white:hover { background: var(--admin-paper); }
+.admin-access { background: var(--admin-ground); }
+.admin-access > section, .admin-signin[role="dialog"] {
+  background: var(--admin-paper);
+  color: var(--admin-ink);
+  border-top: .4rem solid var(--admin-accent);
+}
+.admin-signin[role="dialog"] {
+  max-width: 27rem;
+  padding: clamp(1.5rem, 5vw, 2.5rem);
+  gap: 1.5rem;
+}
+.admin-signin-heading {
+  display: grid;
+  gap: 1.25rem;
+  border-bottom: 1px solid var(--admin-rule);
+  padding-bottom: 1.25rem;
+}
+.admin-signin-heading > div:first-child {
+  background: var(--admin-ink);
+  color: var(--admin-accent);
+}
+.admin-signin-heading h2 { font-size: 1.75rem; line-height: 1.1; }
+.admin-signin button[type="submit"] { background: var(--admin-ink); color: var(--admin-paper); }
+.admin-signin button[type="submit"]:hover { background: var(--admin-field); }
+:is(.admin-workspace,.admin-sheet,.admin-access,.admin-signin) :focus-visible {
+  outline: 2px solid var(--admin-accent);
+  outline-offset: 2px;
+}
+:is(.admin-workspace header,.admin-signin,.admin-access section) :focus-visible {
+  outline-color: var(--admin-ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.admin-workspace,.admin-sheet,.admin-access,.admin-signin) * {
+    animation-duration: .01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0s;
+  }
+}
+.admin-workspace header h1, .admin-signin-heading h2 { text-wrap: balance; }
+:is(.admin-workspace,.admin-signin,.admin-sheet) button:enabled:active { opacity: .85; }

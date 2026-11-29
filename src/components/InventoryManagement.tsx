@@ -108,7 +108,7 @@ function InventoryMobileCard({
   }, 0);
 
   return (
-    <article className={`rounded-xl border p-4 shadow-lg shadow-black/10 ${hasDraft ? 'border-amber-300/50 bg-amber-300/[0.045]' : 'border-white/10 bg-[#17181b]'}`}>
+    <article className={`rounded-xl border p-4 shadow-lg shadow-black/10 ${hasDraft ? 'border-amber-300/50 bg-amber-300/[0.045]' : 'border-white/10 bg-[var(--admin-panel)]'}`}>
       <div className="flex min-w-0 gap-3">
         <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-black/30">
           <SmartImage src={product.image} alt={product.name} fallbackLabel="No image" className="h-full w-full object-cover text-[9px]" />
@@ -121,7 +121,7 @@ function InventoryMobileCard({
             onChange={(event) => onMetadataDraft(product, 'name', event.target.value)}
             disabled={saving || !product.nameField}
             rows={2}
-            className={`w-full resize-none rounded-md border bg-[#111214] px-2.5 py-2 text-sm font-medium leading-5 text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${invalid.has(draftKey(product.productId, 'name')) ? 'border-red-400' : 'border-white/15 focus:border-white/50'}`}
+            className={`w-full resize-none rounded-md border bg-[var(--admin-ground)] px-2.5 py-2 text-sm font-medium leading-5 text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${invalid.has(draftKey(product.productId, 'name')) ? 'border-red-400' : 'border-white/15 focus:border-white/50'}`}
           />
           <p className="mt-1.5 break-words text-xs text-zinc-500">
             {product.collectionName}{!product.nameField && ' · name field needs migration'}{!product.editable && ' · stock field needs migration'}
@@ -139,7 +139,7 @@ function InventoryMobileCard({
             onChange={(event) => onMetadataDraft(product, 'price', event.target.value)}
             disabled={saving}
             inputMode="decimal"
-            className={`min-h-11 w-full rounded-md border bg-[#111214] px-3 text-right text-base text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${invalid.has(draftKey(product.productId, 'price')) ? 'border-red-400' : 'border-white/15 focus:border-white/50'}`}
+            className={`min-h-11 w-full rounded-md border bg-[var(--admin-ground)] px-3 text-right text-base text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${invalid.has(draftKey(product.productId, 'price')) ? 'border-red-400' : 'border-white/15 focus:border-white/50'}`}
           />
         </label>
 
@@ -155,7 +155,7 @@ function InventoryMobileCard({
                   value={value ? 'yes' : 'no'}
                   onChange={(event) => onMetadataDraft(product, field, event.target.value === 'yes')}
                   disabled={saving}
-                  className="min-h-11 w-full rounded-md border border-white/15 bg-[#111214] px-2 text-sm text-white outline-none focus:border-white/50 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="min-h-11 w-full rounded-md border border-white/15 bg-[var(--admin-ground)] px-2 text-sm text-white outline-none focus:border-white/50 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <option value="yes">Yes</option>
                   <option value="no">No</option>
@@ -181,7 +181,7 @@ function InventoryMobileCard({
               <label key={size} className="grid gap-1 text-xs font-medium text-zinc-400">
                 {size}
                 {saved === null ? (
-                  <span className="flex min-h-11 items-center justify-center rounded-md border border-white/10 bg-[#111214] text-zinc-600" title="Size not configured">—</span>
+                  <span className="flex min-h-11 items-center justify-center rounded-md border border-white/10 bg-[var(--admin-ground)] text-zinc-600" title="Size not configured">—</span>
                 ) : (
                   <input
                     aria-label={`${product.name}, ${size} stock`}
@@ -189,7 +189,7 @@ function InventoryMobileCard({
                     onChange={(event) => onInventoryDraft(product, size, event.target.value)}
                     disabled={saving || !product.editable}
                     inputMode="numeric"
-                    className={`min-h-11 w-full rounded-md border bg-[#111214] px-2 text-center text-base text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${inputInvalid ? 'border-red-400' : changed ? 'border-amber-300 bg-amber-300/10' : saved === 0 ? 'border-red-400/40 text-red-200' : 'border-white/15 focus:border-white/50'}`}
+                    className={`min-h-11 w-full rounded-md border bg-[var(--admin-ground)] px-2 text-center text-base text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${inputInvalid ? 'border-red-400' : changed ? 'border-amber-300 bg-amber-300/10' : saved === 0 ? 'border-red-400/40 text-red-200' : 'border-white/15 focus:border-white/50'}`}
                   />
                 )}
               </label>
@@ -370,31 +370,28 @@ export function InventoryManagement({ adminEmail, onSignOut, onExit, onOpenOrder
   };
 
   return (
-    <main className="relative z-[1] min-h-screen overflow-x-hidden bg-[#111214] px-4 py-5 text-zinc-100 sm:px-7 sm:py-8 lg:px-10">
+    <main className="admin-workspace relative z-[1] min-h-screen overflow-x-hidden bg-[var(--admin-ground)] px-4 py-5 text-zinc-100 sm:px-7 sm:py-8 lg:px-10">
       <section className="mx-auto w-full max-w-[1900px]">
-        <header className="mb-7 flex flex-col gap-5 border-b border-white/10 pb-6 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500"><ShieldCheck size={15} aria-hidden="true" /> VARATAAA administration</div>
-            <h1 className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">Inventory</h1>
-            <p className="mt-2 text-sm text-zinc-400">Edit product details and stock together. Every save checks the latest product version.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <span className="max-w-[220px] truncate text-zinc-500">{adminEmail || 'Authorized administrator'}</span>
-            <button type="button" onClick={onOpenCreate} className="rounded-lg bg-white px-3 py-2 font-medium text-black transition hover:bg-zinc-200">Create product</button>
+        <header className="admin-topbar">
+          <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500"><ShieldCheck size={15} aria-hidden="true" /> VARATAAA administration</div>
+          <nav aria-label="Administration"><button type="button" onClick={onOpenCreate} className="rounded-lg bg-white px-3 py-2 font-medium text-black transition hover:bg-zinc-200">Create product</button>
             <button type="button" onClick={onOpenOrders} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Orders</button>
             <button type="button" onClick={onExit} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Storefront</button>
-            <button type="button" onClick={() => void onSignOut()} className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white"><LogOut size={15} aria-hidden="true" /> Sign out</button>
-          </div>
+            <button type="button" onClick={() => void onSignOut()} className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white"><LogOut size={15} aria-hidden="true" /> Sign out</button></nav>
+          <span className="max-w-[220px] truncate text-zinc-500">{adminEmail || 'Authorized administrator'}</span>
         </header>
+        <div className="admin-desk">
+        <header className="admin-title"><h1 className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">Inventory</h1>
+            <p className="mt-2 text-sm text-zinc-400">Edit product details and stock together. Every save checks the latest product version.</p></header>
 
         <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <label className="sr-only" htmlFor="inventory-collection">Collection</label>
-            <select id="inventory-collection" value={collection} onChange={(event) => setCollection(event.target.value)} className="min-h-11 w-full rounded-lg border border-white/15 bg-[#1a1b1f] px-3 text-sm text-white outline-none focus:border-white/45 sm:w-auto">
+            <select id="inventory-collection" value={collection} onChange={(event) => setCollection(event.target.value)} className="min-h-11 w-full rounded-lg border border-white/15 bg-[var(--admin-field)] px-3 text-sm text-white outline-none focus:border-white/45 sm:w-auto">
               <option value="">All Collections</option>
               {collections.map((collectionName) => <option key={collectionName} value={collectionName}>{collectionName}</option>)}
             </select>
-            <label className="relative block w-full max-w-md sm:w-80"><span className="sr-only">Search products</span><Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" size={16} aria-hidden="true" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search products" className="min-h-11 w-full rounded-lg border border-white/15 bg-[#1a1b1f] pl-9 pr-3 text-base text-white outline-none placeholder:text-zinc-500 focus:border-white/45" /></label>
+            <label className="relative block w-full max-w-md sm:w-80"><span className="sr-only">Search products</span><Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" size={16} aria-hidden="true" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search products" className="min-h-11 w-full rounded-lg border border-white/15 bg-[var(--admin-field)] pl-9 pr-3 text-base text-white outline-none placeholder:text-zinc-500 focus:border-white/45" /></label>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setReloadToken((token) => token + 1)} disabled={loading || saving || pendingCount > 0} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm text-zinc-400 transition hover:bg-white/5 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"><RefreshCw size={15} className={loading ? 'animate-spin' : ''} aria-hidden="true" /> Refresh</button>
@@ -409,21 +406,21 @@ export function InventoryManagement({ adminEmail, onSignOut, onExit, onOpenOrder
           {pendingCount > 0 && <p className="text-sm text-amber-200">{pendingCount} product{pendingCount === 1 ? '' : 's'} with unsaved changes.</p>}
         </div>
 
-        <div className="hidden overflow-hidden rounded-xl border border-white/10 bg-[#17181b] shadow-2xl shadow-black/20 lg:block"><div className="overflow-x-auto"><table className="w-full min-w-[1720px] border-collapse text-left text-sm"><thead className="border-b border-white/10 bg-white/[0.025] text-xs uppercase tracking-[0.12em] text-zinc-500"><tr><th className="sticky left-0 z-10 min-w-[290px] bg-[#1a1b1f] px-5 py-4 font-medium">Product</th><th className="min-w-28 px-3 py-4 text-center font-medium">Price</th><th className="min-w-24 px-3 py-4 text-center font-medium">Latest</th><th className="min-w-24 px-3 py-4 text-center font-medium">Hero</th><th className="min-w-28 px-3 py-4 text-center font-medium">Couple T-shirt</th>{INVENTORY_SIZES.map((size) => <th key={size} className="w-20 px-2 py-4 text-center font-medium">{size}</th>)}<th className="px-5 py-4 text-right font-medium">Total stock</th></tr></thead><tbody>
+        <div className="hidden overflow-hidden rounded-xl border border-white/10 bg-[var(--admin-panel)] shadow-2xl shadow-black/20 lg:block"><div className="overflow-x-auto"><table className="w-full min-w-[1720px] border-collapse text-left text-sm"><thead className="border-b border-white/10 bg-white/[0.025] text-xs uppercase tracking-[0.12em] text-zinc-500"><tr><th className="sticky left-0 z-10 min-w-[290px] bg-[var(--admin-field)] px-5 py-4 font-medium">Product</th><th className="min-w-28 px-3 py-4 text-center font-medium">Price</th><th className="min-w-24 px-3 py-4 text-center font-medium">Latest</th><th className="min-w-24 px-3 py-4 text-center font-medium">Hero</th><th className="min-w-28 px-3 py-4 text-center font-medium">Couple T-shirt</th>{INVENTORY_SIZES.map((size) => <th key={size} className="w-20 px-2 py-4 text-center font-medium">{size}</th>)}<th className="px-5 py-4 text-right font-medium">Total stock</th></tr></thead><tbody>
           {loading ? <tr><td colSpan={14} className="px-5 py-14 text-center text-zinc-400"><LoaderCircle className="mx-auto mb-3 animate-spin" size={20} aria-hidden="true" />Loading inventory…</td></tr> : filteredProducts.length === 0 ? <tr><td colSpan={14} className="px-5 py-14 text-center text-zinc-400">{products.length === 0 ? 'No products were found in the configured collections.' : 'No products match the current collection and search.'}</td></tr> : filteredProducts.map((product) => {
             const total = INVENTORY_SIZES.reduce((sum, size) => { const value = visibleQuantity(product, inventoryDrafts, size); return sum + (typeof value === 'string' && validQuantity(value) ? Number(value) : typeof value === 'number' ? value : 0); }, 0);
             const hasDraft = pendingProducts.some((pendingProduct) => pendingProduct.productId === product.productId);
             const metadata = metadataDrafts[product.productId] ?? {};
             const displayName = metadata.name ?? product.name;
             const displayPrice = metadata.price ?? (product.price === null ? '' : String(product.price));
-            return <tr key={product.productId} className={`border-b border-white/[0.07] ${hasDraft ? 'bg-amber-300/[0.045]' : 'hover:bg-white/[0.025]'}`}><td className="sticky left-0 z-[1] bg-[#17181b] px-5 py-3 align-top"><div className="flex min-w-0 gap-3"><div className="h-12 w-12 shrink-0 overflow-hidden rounded-md bg-black/30"><SmartImage src={product.image} alt={product.name} fallbackLabel="No image" className="h-full w-full object-cover text-[8px]" /></div><div className="min-w-0 flex-1"><input aria-label={`${product.name} product name`} value={displayName} onChange={(event) => setMetadataDraft(product, 'name', event.target.value)} disabled={saving || !product.nameField} className={`h-9 w-full rounded-md border bg-[#111214] px-2.5 text-sm font-medium text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${invalid.has(draftKey(product.productId, 'name')) ? 'border-red-400' : 'border-white/15 focus:border-white/50'}`} /><p className="mt-1 text-xs text-zinc-500">{product.collectionName}{!product.nameField && ' · name field needs migration'}{!product.editable && ' · stock field needs migration'}</p>{hasDraft && <p className="mt-1 text-xs text-amber-200">Unsaved change</p>}<button type="button" disabled={saving || Boolean(deletingId)} onClick={() => setProductToDelete(product)} className="mt-2 rounded-lg border border-red-400/30 px-2 py-1 text-xs text-red-200 hover:bg-red-400/10 disabled:opacity-50">Delete</button></div></div></td><td className="px-3 py-3 align-top"><input aria-label={`${product.name} price`} value={displayPrice} onChange={(event) => setMetadataDraft(product, 'price', event.target.value)} disabled={saving} inputMode="decimal" className={`h-9 w-full rounded-md border bg-[#111214] px-2 text-right text-sm text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${invalid.has(draftKey(product.productId, 'price')) ? 'border-red-400' : 'border-white/15 focus:border-white/50'}`} /></td>{(['latest', 'hero', 'couple'] as const).map((field) => { const value = metadata[field] ?? product.flags[field]; return <td key={field} className="px-3 py-3 align-top"><select aria-label={`${product.name} ${field}`} value={value ? 'yes' : 'no'} onChange={(event) => setMetadataDraft(product, field, event.target.value === 'yes')} disabled={saving} className="h-9 w-full rounded-md border border-white/15 bg-[#111214] px-2 text-sm text-white outline-none focus:border-white/50 disabled:cursor-not-allowed disabled:opacity-50"><option value="yes">Yes</option><option value="no">No</option></select></td>; })}{INVENTORY_SIZES.map((size) => { const saved = product.sizes[size]; const value = visibleQuantity(product, inventoryDrafts, size); const inputInvalid = invalid.has(draftKey(product.productId, size)); const changed = value !== saved && value !== String(saved ?? ''); return <td key={size} className="px-2 py-3 text-center">{saved === null ? <span className="text-zinc-600" title="Size not configured">—</span> : <input aria-label={`${product.name}, ${size} stock`} value={value ?? ''} onChange={(event) => setInventoryDraft(product, size, event.target.value)} disabled={saving || !product.editable} inputMode="numeric" className={`h-9 w-16 rounded-md border bg-[#111214] px-2 text-center text-sm text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${inputInvalid ? 'border-red-400' : changed ? 'border-amber-300 bg-amber-300/10' : saved === 0 ? 'border-red-400/40 text-red-200' : 'border-white/15 focus:border-white/50'}`} />}</td>; })}<td className="px-5 py-4 text-right font-semibold text-zinc-100">{total}</td></tr>;
+            return <tr key={product.productId} className={`border-b border-white/[0.07] ${hasDraft ? 'bg-amber-300/[0.045]' : 'hover:bg-white/[0.025]'}`}><td className="sticky left-0 z-[1] bg-[var(--admin-panel)] px-5 py-3 align-top"><div className="flex min-w-0 gap-3"><div className="h-12 w-12 shrink-0 overflow-hidden rounded-md bg-black/30"><SmartImage src={product.image} alt={product.name} fallbackLabel="No image" className="h-full w-full object-cover text-[8px]" /></div><div className="min-w-0 flex-1"><input aria-label={`${product.name} product name`} value={displayName} onChange={(event) => setMetadataDraft(product, 'name', event.target.value)} disabled={saving || !product.nameField} className={`h-9 w-full rounded-md border bg-[var(--admin-ground)] px-2.5 text-sm font-medium text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${invalid.has(draftKey(product.productId, 'name')) ? 'border-red-400' : 'border-white/15 focus:border-white/50'}`} /><p className="mt-1 text-xs text-zinc-500">{product.collectionName}{!product.nameField && ' · name field needs migration'}{!product.editable && ' · stock field needs migration'}</p>{hasDraft && <p className="mt-1 text-xs text-amber-200">Unsaved change</p>}<button type="button" disabled={saving || Boolean(deletingId)} onClick={() => setProductToDelete(product)} className="mt-2 rounded-lg border border-red-400/30 px-2 py-1 text-xs text-red-200 hover:bg-red-400/10 disabled:opacity-50">Delete</button></div></div></td><td className="px-3 py-3 align-top"><input aria-label={`${product.name} price`} value={displayPrice} onChange={(event) => setMetadataDraft(product, 'price', event.target.value)} disabled={saving} inputMode="decimal" className={`h-9 w-full rounded-md border bg-[var(--admin-ground)] px-2 text-right text-sm text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${invalid.has(draftKey(product.productId, 'price')) ? 'border-red-400' : 'border-white/15 focus:border-white/50'}`} /></td>{(['latest', 'hero', 'couple'] as const).map((field) => { const value = metadata[field] ?? product.flags[field]; return <td key={field} className="px-3 py-3 align-top"><select aria-label={`${product.name} ${field}`} value={value ? 'yes' : 'no'} onChange={(event) => setMetadataDraft(product, field, event.target.value === 'yes')} disabled={saving} className="h-9 w-full rounded-md border border-white/15 bg-[var(--admin-ground)] px-2 text-sm text-white outline-none focus:border-white/50 disabled:cursor-not-allowed disabled:opacity-50"><option value="yes">Yes</option><option value="no">No</option></select></td>; })}{INVENTORY_SIZES.map((size) => { const saved = product.sizes[size]; const value = visibleQuantity(product, inventoryDrafts, size); const inputInvalid = invalid.has(draftKey(product.productId, size)); const changed = value !== saved && value !== String(saved ?? ''); return <td key={size} className="px-2 py-3 text-center">{saved === null ? <span className="text-zinc-600" title="Size not configured">—</span> : <input aria-label={`${product.name}, ${size} stock`} value={value ?? ''} onChange={(event) => setInventoryDraft(product, size, event.target.value)} disabled={saving || !product.editable} inputMode="numeric" className={`h-9 w-16 rounded-md border bg-[var(--admin-ground)] px-2 text-center text-sm text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${inputInvalid ? 'border-red-400' : changed ? 'border-amber-300 bg-amber-300/10' : saved === 0 ? 'border-red-400/40 text-red-200' : 'border-white/15 focus:border-white/50'}`} />}</td>; })}<td className="px-5 py-4 text-right font-semibold text-zinc-100">{total}</td></tr>;
           })}</tbody></table></div></div>
 
         <div className="space-y-4 lg:hidden">
           {loading ? (
-            <div className="rounded-xl border border-white/10 bg-[#17181b] px-5 py-14 text-center text-zinc-400"><LoaderCircle className="mx-auto mb-3 animate-spin" size={20} aria-hidden="true" />Loading inventory…</div>
+            <div className="rounded-xl border border-white/10 bg-[var(--admin-panel)] px-5 py-14 text-center text-zinc-400"><LoaderCircle className="mx-auto mb-3 animate-spin" size={20} aria-hidden="true" />Loading inventory…</div>
           ) : filteredProducts.length === 0 ? (
-            <div className="rounded-xl border border-white/10 bg-[#17181b] px-5 py-14 text-center text-zinc-400">{products.length === 0 ? 'No products were found in the configured collections.' : 'No products match the current collection and search.'}</div>
+            <div className="rounded-xl border border-white/10 bg-[var(--admin-panel)] px-5 py-14 text-center text-zinc-400">{products.length === 0 ? 'No products were found in the configured collections.' : 'No products match the current collection and search.'}</div>
           ) : (
             filteredProducts.map((product) => (
               <InventoryMobileCard
@@ -442,12 +439,12 @@ export function InventoryManagement({ adminEmail, onSignOut, onExit, onOpenOrder
           )}
         </div>
         <Dialog open={Boolean(productToDelete)} onOpenChange={(open) => { if (!open && !deletingId) setProductToDelete(null); }}>
-          <DialogContent className="border-white/15 bg-[#17181b] text-white">
+          <DialogContent className="admin-sheet border-white/15 bg-[var(--admin-panel)] text-white">
             <DialogHeader><DialogTitle>Delete Product</DialogTitle><DialogDescription className="text-zinc-300">Are you sure you want to delete <strong>{productToDelete?.name}</strong>? It will be removed from the store. Existing orders will remain.</DialogDescription></DialogHeader>
             <div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={Boolean(deletingId)} onClick={() => setProductToDelete(null)}>Cancel</Button><Button type="button" disabled={Boolean(deletingId)} onClick={() => void confirmDelete()} className="bg-red-600 text-white hover:bg-red-700">{deletingId ? 'Deleting?' : 'Delete Product'}</Button></div>
           </DialogContent>
         </Dialog>
-      </section>
+      </div></section>
     </main>
   );
 }

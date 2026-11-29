@@ -1,3 +1,4 @@
+import '../styles/admin.css';
 import { KeyRound, LoaderCircle } from 'lucide-react';
 import { FormEvent, useEffect, useId, useState } from 'react';
 import { useAdminAuth } from '../hooks/useAdminAuth';
@@ -95,7 +96,7 @@ export function AdminPortal({ onExit }: AdminPortalProps) {
 
   if (status === 'unauthorized') {
     return (
-      <main className="relative z-[1] grid min-h-screen place-items-center px-5 py-10">
+      <main className="admin-access relative z-[1] grid min-h-screen place-items-center px-5 py-10">
         <section className="w-full max-w-md border border-metal-mid bg-white p-7 shadow-metal sm:p-8" aria-labelledby="access-denied-title">
           <div className="mb-6 flex size-11 items-center justify-center rounded-full border border-metal-mid" aria-hidden="true">
             <KeyRound size={20} />
@@ -114,15 +115,16 @@ export function AdminPortal({ onExit }: AdminPortalProps) {
   }
 
   return (
-    <main className="relative z-[1] min-h-screen" aria-label="Administrator sign in">
+    <main className="admin-access relative z-[1] min-h-screen" aria-label="Administrator sign in">
       <Dialog open onOpenChange={(open) => !open && onExit()}>
-        <DialogContent aria-describedby={`${id}-description`}>
-          <div className="flex flex-col items-center gap-2">
+        <DialogContent className="admin-signin" aria-describedby={`${id}-description`}>
+          <div className="admin-signin-heading">
             <div className="flex size-11 shrink-0 items-center justify-center rounded-full border border-metal-mid" aria-hidden="true">
               <KeyRound size={20} />
             </div>
-            <DialogHeader>
-              <DialogTitle>Welcome back</DialogTitle>
+            <span className="admin-wordmark">VARATAAA</span>
+            <DialogHeader className="text-left">
+              <DialogTitle>Administrator sign in</DialogTitle>
               <DialogDescription id={`${id}-description`}>
                 Sign in with your administrator email and password.
               </DialogDescription>
@@ -188,7 +190,7 @@ export function AdminPortal({ onExit }: AdminPortalProps) {
 
 function AdminLoading() {
   return (
-    <main className="relative z-[1] grid min-h-screen place-items-center" aria-live="polite">
+    <main className="admin-access relative z-[1] grid min-h-screen place-items-center" aria-live="polite">
       <div className="flex items-center gap-3 rounded-lg border border-metal-mid bg-white px-5 py-4 shadow-metal">
         <LoaderCircle className="animate-spin" size={20} aria-hidden="true" />
         <span className="text-sm font-medium">Checking administrator access…</span>
