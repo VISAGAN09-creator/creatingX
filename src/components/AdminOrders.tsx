@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, Download, LoaderCircle, LogOut, Pencil, Refresh
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   type AdminOrder,
+  type AdminOrderFilter,
   type FulfillmentStatus,
   fetchAdminOrders,
   deleteAdminOrder,
@@ -26,7 +27,13 @@ const statusLabels: Record<FulfillmentStatus, string> = {
   delivered: 'Delivered',
 };
 
+const filterLabels: Record<AdminOrderFilter, string> = {
+  ...statusLabels,
+  pending: 'Pending',
+};
+
 const statuses = Object.keys(statusLabels) as FulfillmentStatus[];
+const filterOptions = Object.keys(filterLabels) as AdminOrderFilter[];
 
 function initials(name: string) {
   const letters = name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('');
@@ -60,7 +67,7 @@ function downloadOrdersCsv(orders: AdminOrder[]) {
 }
 
 export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: AdminOrdersProps) {
-  const [filter, setFilter] = useState<FulfillmentStatus>('production');
+  const [filter, setFilter] = useState<AdminOrderFilter>('production');
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [pending, setPending] = useState<Record<string, FulfillmentStatus>>({});
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
@@ -158,7 +165,7 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
       // matching the active fulfillment status, not just visible table rows.
       const exportRows = await fetchAdminOrders(filter);
       if (exportRows.length === 0) {
-        setNotice(`No ${statusLabels[filter].toLowerCase()} orders are available to export.`);
+        setNotice(`No ${filterLabels[filter].toLowerCase()} orders are available to export.`);
         return;
       }
       downloadOrdersCsv(exportRows);
@@ -208,14 +215,14 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
               <select
                 value={filter}
                 onChange={(event) => {
-                  setFilter(event.target.value as FulfillmentStatus);
+                  setFilter(event.target.value as AdminOrderFilter);
                   setEditingOrderId(null);
                   setExpandedOrderId(null);
                 }}
                 disabled={saving || exporting}
                 className="min-h-10 rounded-lg border border-white/15 bg-[#1a1b1f] px-3 text-sm text-white outline-none transition focus:border-white/50 focus:ring-2 focus:ring-white/15 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {statuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}
+                {filterOptions.map((option) => <option key={option} value={option}>{filterLabels[option]}</option>)}
               </select>
             </label>
             <Button type="button" variant="outline" onClick={() => void exportOrders()} disabled={exporting} className="border-white/20 bg-transparent text-zinc-100 hover:bg-white/10 hover:text-white">
@@ -279,9 +286,9 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan={8} className="px-5 py-14 text-center text-zinc-400"><LoaderCircle className="mx-auto mb-3 animate-spin" size={20} aria-hidden="true" />Loading {statusLabels[filter].toLowerCase()} orders...</td></tr>
+                  <tr><td colSpan={8} className="px-5 py-14 text-center text-zinc-400"><LoaderCircle className="mx-auto mb-3 animate-spin" size={20} aria-hidden="true" />Loading {filterLabels[filter].toLowerCase()} orders...</td></tr>
                 ) : filteredOrders.length === 0 ? (
-                  <tr><td colSpan={8} className="px-5 py-14 text-center text-zinc-400">{search.trim() ? `No ${statusLabels[filter].toLowerCase()} orders match “${search.trim()}”.` : `No orders are currently in ${statusLabels[filter].toLowerCase()}.`}</td></tr>
+                  <tr><td colSpan={8} className="px-5 py-14 text-center text-zinc-400">{search.trim() ? `No ${filterLabels[filter].toLowerCase()} orders match “${search.trim()}”.` : filter === 'pending' ? 'No orders are currently pending.' : `No orders are currently in ${filterLabels[filter].toLowerCase()}.`}</td></tr>
                 ) : filteredOrders.map((order) => {
                   const proposedStatus = pending[order.orderId] || order.fulfillmentStatus;
                   const isEditing = editingOrderId === order.orderId;
@@ -304,14 +311,18 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
                         </td>
                         <td className="px-5 py-4 align-top font-medium text-zinc-100">{formatPrice(order.pricing.total)}</td>
                         <td className="px-5 py-4 align-top"><p className="text-zinc-200">{order.orderType === 'walk-in' ? 'Walk-in' : 'Online'}</p><p className="mt-1 text-xs capitalize text-zinc-400">{order.payment.method === 'other' ? order.payment.otherMethod || 'Other' : order.payment.method || order.payment.gateway || '—'}</p><p className="mt-1 text-xs text-zinc-500">{order.paymentStatus || '—'}</p></td>
-                        <td className="px-5 py-4 align-top whitespace-nowrap text-zinc-300">{formatOrderDate(order.createdAt)}<button type="button" onClick={() => void deleteOrder(order)} disabled={Boolean(deletingOrderId)} className="mt-2 block rounded-lg border border-red-400/30 px-2 py-1 text-xs text-red-200 hover:bg-red-400/10 disabled:opacity-50">{deletingOrderId === order.orderId ? 'Deleting…' : 'Delete'}</button></td>
+                        <td className="px-5 py-4 align-top whitespace-nowrap text-zinc-300">{formatOrderDate(order.createdAt)}{!order.isPending && <button type="button" onClick={() => void deleteOrder(order)} disabled={Boolean(deletingOrderId)} className="mt-2 block rounded-lg border border-red-400/30 px-2 py-1 text-xs text-red-200 hover:bg-red-400/10 disabled:opacity-50">{deletingOrderId === order.orderId ? 'Deleting…' : 'Delete'}</button>}</td>
                         <td className="px-2 py-4 align-top">
-                          <button type="button" onClick={() => setEditingOrderId(isEditing ? null : order.orderId)} aria-label={`Edit fulfillment status for order ${order.orderId}`} aria-expanded={isEditing} className="grid size-9 place-items-center rounded-lg border border-white/15 text-zinc-300 transition hover:border-white/40 hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/30">
-                            <Pencil size={15} aria-hidden="true" />
-                          </button>
+                          {!order.isPending && (
+                            <button type="button" onClick={() => setEditingOrderId(isEditing ? null : order.orderId)} aria-label={`Edit fulfillment status for order ${order.orderId}`} aria-expanded={isEditing} className="grid size-9 place-items-center rounded-lg border border-white/15 text-zinc-300 transition hover:border-white/40 hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/30">
+                              <Pencil size={15} aria-hidden="true" />
+                            </button>
+                          )}
                         </td>
                         <td className="px-5 py-4 align-top">
-                          {isEditing ? (
+                          {order.isPending ? (
+                            <span className="inline-flex rounded-full border border-zinc-400/40 bg-zinc-400/10 px-2.5 py-1 text-xs font-medium text-zinc-200">Pending</span>
+                          ) : isEditing ? (
                             <label className="block"><span className="sr-only">Fulfillment status for {order.orderId}</span><select value={proposedStatus} onChange={(event) => setPendingStatus(order, event.target.value as FulfillmentStatus)} disabled={saving} className="min-h-9 rounded-md border border-white/20 bg-[#111214] px-2 text-sm text-white outline-none focus:border-white/50 disabled:opacity-50">{statuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}</select></label>
                           ) : <div><span className={cn('inline-flex rounded-full border px-2.5 py-1 text-xs font-medium', statusClass(proposedStatus))}>{statusLabels[proposedStatus]}</span>{pending[order.orderId] && <p className="mt-1.5 text-xs text-amber-200">Unsaved change</p>}</div>}
                         </td>

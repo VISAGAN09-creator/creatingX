@@ -7,7 +7,7 @@ const os = require('node:os');
 
 const originalCwd = process.cwd();
 process.chdir(os.tmpdir());
-const { selectCollectionAddition, app } = require('../server.cjs');
+const { selectCollectionAddition, app, isAdminOrderFilter, pendingAdminOrderResponse } = require('../server.cjs');
 process.chdir(originalCwd);
 
 const csvPath = path.resolve(__dirname, '../src/utils/ordersCsv.ts');
@@ -83,4 +83,35 @@ test('CSV leaves missing legacy fields empty and escapes commas, quotes and newl
   for (const field of ['Country', 'State', 'City', 'PIN Code']) assert.equal(record[field], '');
   assert.equal(record['Shipping Address'], 'One, Two');
   assert.equal(record['Customer Name'], 'A\n"B"');
+});
+
+test('pending orders filter and response mapping work for pendingOrders records', () => {
+  assert.equal(isAdminOrderFilter('pending'), true);
+  assert.equal(isAdminOrderFilter('production'), true);
+  assert.equal(isAdminOrderFilter('invalid'), false);
+
+  const pending = pendingAdminOrderResponse('order_pending_1', {
+    customer: { name: 'Pending Buyer', email: 'buyer@example.com', phone: '9876543210' },
+    shipping: { city: 'Mumbai', state: 'Maharashtra', pinCode: '400001' },
+    items: [{ productId: 'p-1', name: 'Graphic Tee', price: 799, quantity: 2, selectedSize: 'M', selectedColor: 'Black' }],
+    subtotalAmount: 1598,
+    taxAmount: 0,
+    shippingAmount: 0,
+    totalAmount: 1598,
+    razorpayOrderId: 'order_pending_1',
+    status: 'pending',
+    createdAt: '2026-11-29T10:00:00Z',
+  });
+
+  assert.equal(pending.isPending, true);
+  assert.equal(pending.orderId, 'order_pending_1');
+  assert.equal(pending.pricing.total, 1598);
+  assert.equal(pending.paymentStatus, 'pending');
+  assert.equal(pending.items[0].size, 'M');
+  assert.equal(pending.items[0].color, 'Black');
+
+  const [headers, values] = parseCsv(buildOrdersCsv([pending]));
+  const record = Object.fromEntries(headers.map((header, i) => [header, values[i]]));
+  assert.equal(record['Fulfillment Status'], 'Pending');
+  assert.equal(record['Payment Status'], 'pending');
 });

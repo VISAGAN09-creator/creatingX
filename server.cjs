@@ -534,6 +534,10 @@ function isFulfillmentStatus(value) {
   return typeof value === 'string' && FULFILLMENT_STATUSES.includes(value);
 }
 
+function isAdminOrderFilter(value) {
+  return value === 'pending' || value === 'paid' || isFulfillmentStatus(value);
+}
+
 function fulfillmentStatusFromOrder(order) {
   // Paid orders written before fulfillment tracking are safely treated as
   // production orders. Their canonical payment record remains unchanged.
@@ -573,6 +577,44 @@ function adminOrderResponse(orderId, order) {
     paymentStatus: order.payment?.paymentStatus || order.status || null,
     fulfillmentStatus: fulfillmentStatusFromOrder(order),
     createdAt: timestampToIso(order.createdAt),
+  };
+}
+
+function pendingAdminOrderResponse(orderId, order) {
+  return {
+    orderId,
+    orderType: 'online',
+    customer: order.customer || {},
+    shipping: order.shipping || {},
+    items: Array.isArray(order.items) ? order.items.map((item) => ({
+      id: item.productId || item.id,
+      name: item.name,
+      image: item.image,
+      price: item.price,
+      quantity: item.quantity,
+      size: item.selectedSize || item.size,
+      couple: item.couple,
+      mensSize: item.selectedMensSize || item.mensSize,
+      womensSize: item.selectedWomensSize || item.womensSize,
+      color: item.selectedColor || item.color,
+    })) : [],
+    pricing: {
+      subtotal: order.subtotalAmount ?? order.pricing?.subtotal,
+      tax: order.taxAmount ?? order.pricing?.tax,
+      shipping: order.shippingAmount ?? order.pricing?.shipping,
+      total: order.totalAmount ?? order.pricing?.total,
+    },
+    payment: {
+      gateway: order.razorpayOrderId ? 'razorpay' : order.cashfreeOrderId || order.cfOrderId ? 'cashfree' : undefined,
+      razorpayOrderId: order.razorpayOrderId,
+      cashfreeOrderId: order.cashfreeOrderId || order.cfOrderId,
+      transactionId: order.razorpayPaymentId || order.cashfreePaymentId || order.cfPaymentId,
+      paymentStatus: order.paymentStatus || order.status || 'pending',
+    },
+    paymentStatus: order.paymentStatus || order.status || 'pending',
+    fulfillmentStatus: 'production',
+    createdAt: timestampToIso(order.createdAt),
+    isPending: true,
   };
 }
 
@@ -843,8 +885,8 @@ app.post('/api/admin/orders/walk-in', async (req, res) => {
 
 app.get('/api/admin/orders', async (req, res) => {
   const selectedStatus = typeof req.query.status === 'string' ? req.query.status : null;
-  if (selectedStatus && !isFulfillmentStatus(selectedStatus)) {
-    return res.status(400).json({ success: false, message: 'Invalid fulfillment status filter.' });
+  if (selectedStatus && !isAdminOrderFilter(selectedStatus)) {
+    return res.status(400).json({ success: false, message: 'Unsupported order status. Use pending, paid, production, out_for_delivery, or delivered.' });
   }
 
   if (!db) {
@@ -852,10 +894,21 @@ app.get('/api/admin/orders', async (req, res) => {
   }
 
   try {
+    if (selectedStatus === 'pending') {
+      const snapshot = await db.collection('pendingOrders').get();
+      const orders = snapshot.docs
+        .map((document) => ({ raw: document.data(), response: pendingAdminOrderResponse(document.id, document.data()) }))
+        .sort((a, b) => timestampSortValue(b.raw.createdAt) - timestampSortValue(a.raw.createdAt))
+        .map(({ response }) => response);
+      return res.status(200).json({ success: true, orders });
+    }
+
     const snapshot = await db.collection('orders').get();
     const orders = snapshot.docs
       .map((document) => ({ raw: document.data(), response: adminOrderResponse(document.id, document.data()) }))
-      .filter(({ response }) => !selectedStatus || response.fulfillmentStatus === selectedStatus)
+      .filter(({ response }) => !selectedStatus || (selectedStatus === 'paid'
+        ? response.paymentStatus === 'paid'
+        : response.fulfillmentStatus === selectedStatus))
       .sort((a, b) => timestampSortValue(b.raw.createdAt) - timestampSortValue(a.raw.createdAt))
       .map(({ response }) => response);
 
@@ -2299,4 +2352,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createPaymentOrderRequest, resolveCheckoutItems, app, calculateCheckoutPricing, validateCheckoutDetails, pendingOrderItem, paidOrderItem, parseNewProductSizes, coupleStockAdapters, createPaidOrderWithFulfillment, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest, claimRazorpayEvent, selectCollectionAddition };
+module.exports = { createPaymentOrderRequest, resolveCheckoutItems, app, calculateCheckoutPricing, validateCheckoutDetails, pendingOrderItem, paidOrderItem, parseNewProductSizes, coupleStockAdapters, createPaidOrderWithFulfillment, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest, claimRazorpayEvent, selectCollectionAddition, pendingAdminOrderResponse, isAdminOrderFilter };

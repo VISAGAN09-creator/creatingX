@@ -43,9 +43,9 @@ video bytes, and it does not need a generated download URL.
 
 4. Open **Firestore Database** and create the `assets/website` document using
    the fields above.
-5. Confirm the existing Storage policy permits the intended storefront users to
-   read `website/*`. This repository has no Storage rules file, and this change
-   does not alter Firebase rules.
+5. Keep public website assets under `website/`. The repository's
+   `storage.rules` permits individual object reads there. Compare the deployed
+   policy and bucket contents before releasing these rules.
 
 ## Verification
 

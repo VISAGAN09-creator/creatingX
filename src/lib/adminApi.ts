@@ -18,6 +18,7 @@ export async function verifyAdminSession(idToken: string): Promise<void> {
 }
 
 export type FulfillmentStatus = 'production' | 'out_for_delivery' | 'delivered';
+export type AdminOrderFilter = FulfillmentStatus | 'pending';
 
 export type AdminOrder = {
   orderId: string;
@@ -71,6 +72,7 @@ export type AdminOrder = {
   orderType?: 'walk-in' | string;
   fulfillmentStatus: FulfillmentStatus;
   createdAt: string | null;
+  isPending?: boolean;
 };
 
 type OrdersResponse = {
@@ -148,7 +150,7 @@ async function adminFetch(path: string, init: RequestInit = {}) {
   return { response, body };
 }
 
-export async function fetchAdminOrders(status: FulfillmentStatus, signal?: AbortSignal): Promise<AdminOrder[]> {
+export async function fetchAdminOrders(status: AdminOrderFilter, signal?: AbortSignal): Promise<AdminOrder[]> {
   const { body } = await adminFetch(`/admin/orders?status=${encodeURIComponent(status)}`, { signal });
   const result = body as OrdersResponse | null;
   if (!result?.success || !Array.isArray(result.orders)) {

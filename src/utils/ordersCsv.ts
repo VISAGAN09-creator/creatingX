@@ -45,7 +45,7 @@ export function buildOrdersCsv(orders: AdminOrder[]) {
       orderAddress(order), order.shipping.country ?? '', order.shipping.state ?? '', order.shipping.city ?? '',
       order.shipping.pinCode ?? '', orderItemsForCsv(order), order.pricing.total ?? '',
       order.payment.method === 'other' ? order.payment.otherMethod || 'Other' : order.payment.method || order.payment.gateway || '',
-      order.paymentStatus || '', statusLabels[order.fulfillmentStatus],
+      order.paymentStatus || '', order.isPending ? 'Pending' : statusLabels[order.fulfillmentStatus],
       order.payment.razorpayOrderId || order.payment.cashfreeOrderId || '']),
   ];
   return `\ufeff${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`;
