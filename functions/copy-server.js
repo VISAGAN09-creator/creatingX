@@ -8,6 +8,7 @@ const dest = __dirname;
 
 // Copy server.cjs
 fs.copyFileSync(path.join(root, 'server.cjs'), path.join(dest, 'server.cjs'));
+fs.copyFileSync(path.join(root, 'customer-auth.cjs'), path.join(dest, 'customer-auth.cjs'));
 fs.copyFileSync(path.join(root, 'shipping.cjs'), path.join(dest, 'shipping.cjs'));
 fs.copyFileSync(path.join(root, 'shipping-rates.json'), path.join(dest, 'shipping-rates.json'));
 const shippingPolicy = path.join(root, 'shipping-policy.json');
@@ -32,17 +33,18 @@ for (const file of gatewayFiles) {
   console.log(`Copied gateway/${file}`);
 }
 
-// Copy .env, filtering out runtime-managed credentials. Gmail credentials are
-// bound from Secret Manager by functions/index.js and must not be copied.
+// Only the CORS origin list is local runtime configuration. Credentials are runtime bindings.
 const envSrc = path.join(root, '.env');
-if (fs.existsSync(envSrc)) {
-  const envContent = fs.readFileSync(envSrc, 'utf8');
-  const filtered = envContent
-    .split('\n')
-    .filter(line => !line.match(/^(FIREBASE_|GMAIL_|RAZORPAY_)/))
-    .join('\n');
-  fs.writeFileSync(path.join(dest, '.env'), filtered);
-  console.log('Copied .env (filtered Firebase, Gmail, and Razorpay runtime credentials)');
+const envDest = path.join(dest, '.env');
+const origins = fs.existsSync(envSrc) ? require('dotenv').parse(fs.readFileSync(envSrc)).CORS_ALLOWED_ORIGINS : '';
+if (origins) {
+  const list = origins.split(',').map(value => value.trim().replace(/\/+$/, ''));
+  if (!list.every(value => {
+    try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && url.origin === value; }
+    catch { return false; }
+  })) throw new Error('Invalid CORS_ALLOWED_ORIGINS configuration.');
+  fs.writeFileSync(envDest, 'CORS_ALLOWED_ORIGINS=' + list.join(',') + '\n');
+} else {
+  fs.rmSync(envDest, { force: true });
 }
-
 console.log('Predeploy copy complete.');

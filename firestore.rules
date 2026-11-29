@@ -5,19 +5,32 @@ service cloud.firestore {
     // Allow public reads for catalog collections only. Sensitive collections
     // remain server-only and are accessed by future admin features through
     // authenticated server routes, never directly from the browser.
+    function registeredCatalog(name) {
+      let registry = get(/databases/$(database)/documents/_config/collections).data;
+      let names = registry.get('productCollections', registry.get('collections', registry.get('names', [])));
+      return names is list && name in names;
+    }
     match /{collectionName}/{document} {
       allow read: if collectionName != 'orders'
         && collectionName != 'mail'
         && collectionName != 'pendingOrders'
         && collectionName != 'newsletter'
+        && collectionName != 'users'
+        && collectionName != 'customerOtp'
+        && collectionName != 'customerAuthLimits'
+        && collectionName != 'paymentWebhookEvents'
         && collectionName != 'orders_production'
         && collectionName != 'orders_out_for_delivery'
-        && collectionName != 'orders_delivered';
+        && collectionName != 'orders_delivered'
+        && collectionName != 'deletedPaymentOrders'
+        && !(collectionName in ['assets', '_config'])
+        && (collectionName in ['products', 'TOTD', 'lookbook'] || registeredCatalog(collectionName));
       allow write: if false;
     }
 
     // Allow read access to the _config collection for dynamic collection discovery
-    match /_config/{document} {
+    match /assets/website { allow get: if true; }
+    match /_config/collections {
       allow read: if true;
       allow write: if false;
     }
@@ -26,6 +39,17 @@ service cloud.firestore {
     // Clients can never read or write directly.
     // Read and write operations must go through the secure backend server via Admin SDK.
     match /orders/{document} {
+      allow read, write: if false;
+    }
+
+    // Customer data is served by UID-authorized APIs; all client writes stay denied.
+    match /users/{uid} {
+      allow read, write: if false;
+    }
+    match /customerOtp/{document} {
+      allow read, write: if false;
+    }
+    match /customerAuthLimits/{document} {
       allow read, write: if false;
     }
 

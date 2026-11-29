@@ -16,6 +16,7 @@ exports.api = functions
     secrets: [
       'GMAIL_USER',
       'GMAIL_APP_PASSWORD',
+      'CUSTOMER_OTP_SECRET',
       'RAZORPAY_KEY_ID',
       'RAZORPAY_KEY_SECRET',
       'RAZORPAY_WEBHOOK_SECRET',

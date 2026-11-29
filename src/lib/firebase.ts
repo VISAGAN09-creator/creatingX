@@ -1,3 +1,4 @@
+import { getCookie } from '../utils/cookies';
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAnalytics, isSupported } from 'firebase/analytics';
 import { getAuth } from 'firebase/auth';
@@ -22,7 +23,15 @@ export const db = getFirestore(firebaseApp);
 export const auth = getAuth(firebaseApp);
 export const storage = getStorage(firebaseApp);
 
-export const analyticsReady =
-  typeof window === 'undefined'
-    ? Promise.resolve(null)
-    : isSupported().then((supported) => (supported ? getAnalytics(firebaseApp) : null));
+if (typeof window !== 'undefined') {
+  let started = false;
+  const enableAnalytics = async () => {
+    if (started || getCookie('cookie_consent') !== 'accepted') return;
+    started = true;
+    try {
+      if (await isSupported() && getCookie('cookie_consent') === 'accepted') getAnalytics(firebaseApp);
+    } catch { started = false; }
+  };
+  window.addEventListener('cookieConsentChanged', enableAnalytics);
+  void enableAnalytics();
+}

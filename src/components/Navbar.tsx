@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Menu, ShoppingBag, X, Search } from 'lucide-react';
+import { Menu, ShoppingBag, X, Search, UserRound } from 'lucide-react';
+import type { CustomerSession } from '../hooks/useCustomerAuth';
 import { useEffect, useState } from 'react';
 import { navLinks } from '../data/siteData';
 import { scrollToHash } from '../utils/scroll';
@@ -8,6 +9,7 @@ import { BrandLogo } from './BrandLogo';
 import { MagneticButton } from './Magnetic';
 
 type NavbarProps = {
+  customerSession: CustomerSession;
   cartCount: number;
   onCartOpen: () => void;
   onSearchOpen: () => void;
@@ -16,7 +18,7 @@ type NavbarProps = {
   activePage?: string;
 };
 
-export function Navbar({ cartCount, onCartOpen, onSearchOpen, onSizeGuideOpen, onNavigate, activePage }: NavbarProps) {
+export function Navbar({ customerSession, cartCount, onCartOpen, onSearchOpen, onSizeGuideOpen, onNavigate, activePage }: NavbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -53,7 +55,7 @@ export function Navbar({ cartCount, onCartOpen, onSearchOpen, onSizeGuideOpen, o
 
   return (
     <header className="fixed left-0 top-0 z-[1000] w-full border-b border-metal-light bg-white/90 px-5 py-2.5 backdrop-blur-xl sm:px-8 lg:px-12">
-      <nav className="mx-auto flex max-w-shell items-center justify-between gap-5">
+      <nav className="mx-auto flex max-w-shell items-center justify-between gap-2 sm:gap-5">
         <a href={mainWebsitePath} className="flex items-center" aria-label="VARATAAA home">
           {activePage === 'totd' ? (
             <span className="font-display text-lg sm:text-xl font-bold tracking-wider text-black uppercase">
@@ -61,7 +63,7 @@ export function Navbar({ cartCount, onCartOpen, onSearchOpen, onSizeGuideOpen, o
             </span>
           ) : (
             <BrandLogo
-              containerClassName="h-12 w-[145px] sm:h-14"
+              containerClassName="h-12 w-[100px] sm:h-14 sm:w-[145px]"
               imageClassName="h-full w-full object-contain"
               fallbackClassName="flex h-full w-full items-center font-display text-xl font-bold tracking-wider text-black sm:text-2xl"
             />
@@ -102,7 +104,12 @@ export function Navbar({ cartCount, onCartOpen, onSearchOpen, onSizeGuideOpen, o
           </li>
         </ul>
 
-        <div className="flex items-center gap-2 sm:gap-4">
+        <div className="flex items-center gap-1 sm:gap-4">
+          {customerSession.loading ? <span className="account-nav-link" role="status" aria-label="Loading account"><UserRound size={18} /></span> : <a
+            className="account-nav-link" href={`${mainWebsitePath}${customerSession.user ? '#account' : '#login'}`}
+            aria-label={customerSession.user ? 'Your profile and orders' : 'Sign in'} onClick={() => setMenuOpen(false)}>
+            {customerSession.user?.photoURL ? <img src={customerSession.user.photoURL} alt="" referrerPolicy="no-referrer" /> : <UserRound size={18} />}
+          </a>}
           <MagneticButton
             type="button"
             aria-label="Open search"

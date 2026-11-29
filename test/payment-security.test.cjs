@@ -81,6 +81,24 @@ function pendingOrder(orderId) {
   };
 }
 
+test('webhook alone preserves customer UID and variants, with duplicate delivery idempotency', async () => {
+  const database = fakeDatabase();
+  database.seed('pendingOrders', 'order_customer', { ...pendingOrder('order_customer'), customerUid: 'customer-one' });
+  database.seed('products', 'tee', { sizes: { M: 2 } });
+  const dependencies = { database, paymentGateway: webhookGateway(),
+    finalize: (id, verification, source) => createRazorpayPaidOrder(id, verification, source, { database, sendConfirmation: async () => {} }) };
+  for (let i = 0; i < 2; i++) {
+    const res = response();
+    await handleRazorpayWebhookRequest(capturedWebhook('order_customer'), res, dependencies);
+    assert.equal(res.code, 200);
+  }
+  const order = database.read('orders', 'order_customer');
+  assert.equal(order.customerUid, 'customer-one');
+  assert.equal(order.items[0].size, 'M');
+  assert.equal(database.count('orders'), 1);
+  assert.equal(database.read('products', 'tee').sizes.M, 1);
+});
+
 function capturedPayment(orderId) {
   return {
     verified: true, gatewayOrderId: orderId, gatewayPaymentId: `pay_${orderId}`,
@@ -95,6 +113,35 @@ function response() {
     json(body) { this.body = body; return this; },
   };
 }
+
+test('verified paid-order retries send once after configuration repair and skip ambiguous failures', async t => {
+  const id = 'order_email';
+  const database = fakeDatabase();
+  const order = {status: 'paid', pricing: {total: 100}, items: [], customer: {email: 'dummy@example.invalid'},
+    payment: {gateway: 'razorpay', razorpayOrderId: id, razorpayPaymentId: 'pay_' + id},
+    emailDelivery: {status: 'failed', reason: 'smtp_not_configured'}};
+  database.seed('orders', id, order);
+  let deliveries = 0;
+  t.mock.method(require('nodemailer'), 'createTransport', () => ({sendMail: async () => ({messageId: String(++deliveries)})}));
+  const previous = [process.env.GMAIL_USER, process.env.GMAIL_APP_PASSWORD];
+  try {
+    process.env.GMAIL_USER = 'dummy@example.invalid';
+    process.env.GMAIL_APP_PASSWORD = 'fixture';
+    const verify = () => verifyRazorpayPaymentRequest({body: {orderId: id, payment: {}}}, response(), {
+      database, paymentGateway: {verifyPayment: async () => capturedPayment(id)},
+    });
+    await verify();
+    await verify();
+    assert.equal(database.read('orders', id).emailDelivery.status, 'sent');
+    database.seed('orders', id, {...order, emailDelivery: {status: 'failed', reason: 'smtp_delivery_failed'}});
+    await verify();
+    assert.equal(deliveries, 1);
+  } finally {
+    ['GMAIL_USER','GMAIL_APP_PASSWORD'].forEach((key, i) => {
+      if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i];
+    });
+  }
+});
 
 function capturedWebhook(orderId, eventId = `evt_${orderId}`, validSignature = true, eventType = 'payment.captured') {
   const body = Buffer.from(JSON.stringify({
@@ -121,6 +168,30 @@ function webhookGateway() {
     verifyWebhookPayment: async ({ orderId }) => capturedPayment(orderId),
   };
 }
+
+test('Functions pre-parsed JSON uses the same preserved bytes for signature and decoding', async () => {
+  const database = fakeDatabase();
+  const id = 'order_wrapped';
+  database.seed('pendingOrders', id, pendingOrder(id));
+  const req = capturedWebhook(id, 'evt_wrapped', true, 'payment.failed');
+  req.rawBody = req.body;
+  req.body = {};
+  const res = response();
+  await handleRazorpayWebhookRequest(req, res, { database, paymentGateway: webhookGateway() });
+  assert.equal(res.code, 200);
+  assert.equal(database.read('pendingOrders', id).status, 'payment_failed');
+});
+
+test('an archived payment cannot allocate stock from stale pending context', async () => {
+  const database = fakeDatabase();
+  const id = 'order_archived';
+  database.seed('pendingOrders', id, pendingOrder(id));
+  database.seed('deletedPaymentOrders', id, { deleted: true });
+  database.seed('products', 'tee', { sizes: { M: 3 } });
+  await assert.rejects(createRazorpayPaidOrder(id, capturedPayment(id), 'webhook', { database }), {statusCode: 409});
+  assert.equal(database.count('orders'), 0);
+  assert.equal(database.read('products', 'tee').sizes.M, 3);
+});
 
 test('two captured checkouts for the last item create one order and retain a paid review record', async () => {
   const database = fakeDatabase();

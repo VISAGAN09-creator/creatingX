@@ -32,12 +32,21 @@ export function PaymentReturnPage({ orderId, onBack }: PaymentReturnPageProps) {
 
     async function verifyPayment() {
       try {
+        const payment = JSON.parse(sessionStorage.getItem('razorpay_payment_response') || 'null');
+        if (!payment || payment.razorpay_order_id !== orderId) {
+          if (orderId && /^[A-Za-z0-9_-]{1,150}$/.test(orderId)) {
+            window.location.replace('#orders?id=' + encodeURIComponent(orderId));
+          } else {
+            setState({ status: 'error', message: 'Open My Orders to check your payment.' });
+          }
+          return;
+        }
         const response = await fetch(paymentApiPath('/verify-payment'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             orderId,
-            payment: JSON.parse(sessionStorage.getItem('razorpay_payment_response') || 'null'),
+            payment,
           }),
         });
 

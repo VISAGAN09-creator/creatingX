@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
-for (const file of ['server.cjs', 'shipping.cjs', 'shipping-rates.json', 'gateway/index.cjs', 'gateway/razorpay.cjs']) {
+for (const file of ['server.cjs', 'customer-auth.cjs', 'shipping.cjs', 'shipping-rates.json', 'gateway/index.cjs', 'gateway/razorpay.cjs']) {
   assert.deepEqual(
     fs.readFileSync(path.join(__dirname, file)),
     fs.readFileSync(path.join(root, file)),
@@ -22,7 +22,7 @@ try {
   process.chdir(originalCwd);
 }
 
-for (const route of ['/api/checkout-preview', '/api/create-order', '/api/verify-payment', '/api/razorpay-webhook']) {
+for (const route of ['/api/checkout-preview', '/api/create-order', '/api/verify-payment', '/api/razorpay-webhook', '/api/customer/send-code', '/api/customer/verify-code']) {
   assert.ok(
     app.router.stack.some((layer) => layer.route?.path === route && layer.route.methods.post),
     `Functions package is missing POST ${route}.`,

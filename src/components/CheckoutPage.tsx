@@ -5,11 +5,16 @@ import type { CartLine } from '../types';
 import { formatPrice } from '../utils/format';
 import { mainWebsitePath, policyPagePath } from '../utils/sitePaths';
 import { paymentApiPath } from '../lib/paymentApi';
+import { customerHeaders } from '../lib/customerApi';
+import type { CustomerSession } from '../hooks/useCustomerAuth';
+import { auth } from '../lib/firebase';
+import { signOut } from 'firebase/auth';
 import { BrandLogo } from './BrandLogo';
 import { SmartImage } from './SmartImage';
 import { loadGatewayScript, openCheckout } from '../lib/paymentGateway';
 
 type CheckoutPageProps = {
+  session: CustomerSession;
   lines: CartLine[];
   onClearCart: () => void;
   onBack: () => void;
@@ -56,8 +61,10 @@ function trimText(value: string) {
   return value.trim().replace(/\s+/g, ' ');
 }
 
-export function CheckoutPage({ lines, onClearCart, onBack }: CheckoutPageProps) {
-  const [email, setEmail] = useState('');
+export function CheckoutPage({ session, lines, onClearCart, onBack }: CheckoutPageProps) {
+  const { profile, user } = session;
+  const authenticated = !session.loading && !session.error && Boolean(user?.emailVerified && user.email);
+  const email = authenticated ? user?.email || '' : '';
   const country = 'IN';
   const [fullName, setFullName] = useState('');
   const [doorNo, setDoorNo] = useState('');
@@ -68,6 +75,12 @@ export function CheckoutPage({ lines, onClearCart, onBack }: CheckoutPageProps) 
   const [pinCode, setPinCode] = useState('');
   const [pinMessage, setPinMessage] = useState('');
   const [phone, setPhone] = useState('');
+
+  useEffect(() => {
+    if (!profile) return;
+    setFullName((value) => value || profile.displayName);
+    setPhone((value) => value || profile.phoneNumber);
+  }, [profile]);
 
   const [errors, setErrors] = useState<Set<string>>(new Set());
   const [toast, setToast] = useState<ToastState>(null);
@@ -199,18 +212,6 @@ export function CheckoutPage({ lines, onClearCart, onBack }: CheckoutPageProps) 
     });
   };
 
-  const validateEmail = () => {
-    const normalizedEmail = trimText(email);
-    setEmail(normalizedEmail);
-    const isValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail);
-    if (!isValid) {
-      setErrors((current) => new Set(current).add('email'));
-      showToast('Enter a valid email address.', 'error');
-    }
-
-    return isValid;
-  };
-
   const validateRequiredFields = (): CheckoutDetails | null => {
     const details: CheckoutDetails = {
       email: trimText(email),
@@ -261,7 +262,6 @@ export function CheckoutPage({ lines, onClearCart, onBack }: CheckoutPageProps) 
       return null;
     }
 
-    setEmail(details.email);
     setFullName(details.fullName);
     setDoorNo(details.doorNo);
     setAddressLine1(details.addressLine1);
@@ -273,6 +273,11 @@ export function CheckoutPage({ lines, onClearCart, onBack }: CheckoutPageProps) 
   };
 
   const handlePayNow = async () => {
+    if (isPaying) return;
+    if (!authenticated || auth.currentUser?.uid !== user?.uid) {
+      window.location.hash = 'login?next=%23checkout';
+      return;
+    }
     const details = validateRequiredFields();
     if (!details) return;
     if (refreshStatus !== 'ready' || checkoutLines.length === 0 || total === null || total <= 0) {
@@ -306,9 +311,15 @@ export function CheckoutPage({ lines, onClearCart, onBack }: CheckoutPageProps) 
     try {
       // Step 1: Create order via backend — send items (product IDs + quantities)
       // The server will look up authoritative prices from Firestore.
+      // Account state may have changed while the Razorpay script loaded.
+      const headers = await customerHeaders();
+      if (!headers.Authorization || !auth.currentUser?.emailVerified || auth.currentUser.uid !== user?.uid) {
+        window.location.hash = 'login?next=%23checkout';
+        throw new Error('Please sign in again before paying.');
+      }
       const createResponse = await fetch(paymentApiPath('/create-order'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...headers },
         body: JSON.stringify({
           items: checkoutLines.map((line) => ({
             id: line.checkoutProductId ?? line.id,
@@ -336,6 +347,11 @@ export function CheckoutPage({ lines, onClearCart, onBack }: CheckoutPageProps) 
       });
 
       const contentType = createResponse.headers.get('content-type') || '';
+      if (createResponse.status === 401) {
+        await signOut(auth);
+        window.location.hash = 'login?next=%23checkout';
+        throw new Error('Your session has expired. Please sign in again.');
+      }
       if (!contentType.includes('application/json')) {
         throw new Error(
           createResponse.ok
@@ -350,6 +366,7 @@ export function CheckoutPage({ lines, onClearCart, onBack }: CheckoutPageProps) 
       }
 
       const orderData = await createResponse.json();
+      if (auth.currentUser?.uid !== user?.uid) throw new Error('Your account changed. Please sign in again before paying.');
 
       // Store checkout context in sessionStorage for use after redirect
       try {
@@ -536,18 +553,27 @@ export function CheckoutPage({ lines, onClearCart, onBack }: CheckoutPageProps) 
             <h2 className="font-display text-[22px] font-bold tracking-normal">Contact</h2>
           </div>
 
-          <div className="mb-4">
-            <input
-              type="email"
-              value={email}
-              onBlur={validateEmail}
-              onFocus={() => clearError('email')}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="Email"
-              className={inputClass('email')}
-            />
-          </div>
+          {session.loading ? <p role="status">Restoring your account…</p> : authenticated ? (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div><p className="text-sm font-semibold">Signed in</p><p className="break-all">{email}</p></div>
+              <button type="button" disabled={isPaying} className="min-h-11 underline focus-visible:outline disabled:opacity-50" onClick={async () => {
+                try { await session.logout(); } catch { showToast('Could not sign out. Please try again.', 'error'); }
+              }}>Sign out</button>
+            </div>
+          ) : (
+            <div className="mb-4">
+              <p className="mb-4">Sign in to save this purchase to your account</p>
+              {session.error && <p role="alert" className="mb-4">{session.error}</p>}
+              <button type="button" className="h-12 w-full rounded-lg bg-metal-black px-6 font-semibold text-metal-white hover:bg-metal-dark focus-visible:outline focus-visible:outline-offset-2" onClick={async () => {
+                if (user) {
+                  try { await session.logout(); } catch { showToast('Could not reset your session. Please try again.', 'error'); return; }
+                }
+                window.location.hash = 'login?next=%23checkout';
+              }}>Sign in</button>
+            </div>
+          )}
 
+          {authenticated && <>
           <div className="mb-5 mt-8">
             <h2 className="font-display text-[22px] font-bold tracking-normal">Delivery</h2>
           </div>
@@ -676,6 +702,7 @@ export function CheckoutPage({ lines, onClearCart, onBack }: CheckoutPageProps) 
               </button>
             </div>
           </div>
+          </>}
         </div>
 
         <aside className="order-2 border-t border-[#e0e0e0] bg-[#f9f9f9] px-6 py-8 sm:px-8 lg:border-l lg:border-t-0 lg:px-12 lg:py-10">
@@ -760,7 +787,7 @@ export function CheckoutPage({ lines, onClearCart, onBack }: CheckoutPageProps) 
             <button
               type="button"
              
-              disabled={isPaying || refreshStatus !== 'ready' || checkoutLines.length === 0}
+              disabled={!authenticated || isPaying || refreshStatus !== 'ready' || checkoutLines.length === 0}
               className={`flex h-14 w-full items-center justify-center gap-2.5 rounded-lg bg-[#1a1a1a] text-sm font-bold uppercase tracking-[0.08em] text-white transition disabled:cursor-not-allowed disabled:opacity-50 enabled:hover:-translate-y-px enabled:hover:bg-[#333333] enabled:hover:shadow-[0_6px_20px_rgba(0,0,0,0.15)] ${isPaying ? 'pointer-events-none' : ''
                 }`}
               onClick={handlePayNow}

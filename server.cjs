@@ -223,7 +223,7 @@ app.use(cors({
     console.warn(`[CORS] Blocked request from disallowed origin: ${origin}`);
     return callback(new Error(`CORS policy: Origin '${origin}' is not allowed.`));
   },
-  methods: ['GET', 'POST'],           // Only methods your API actually uses
+  methods: ['GET', 'POST', 'PATCH', 'DELETE'],
   allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: false,                  // Set to true if you add cookie-based auth later
   maxAge: 86400,                       // Cache preflight for 24h to reduce OPTIONS calls
@@ -298,6 +298,22 @@ app.use('/api/verify-payment', paymentLimiter);
 // Keep all current and future administrator endpoints behind the same token
 // and role verification boundary.
 app.use('/api/admin', adminLimiter, requireAdmin);
+
+const customerAuth = require('./customer-auth.cjs').createCustomerAuth({
+  database: db,
+  auth: () => admin.auth(),
+  secret: () => process.env.CUSTOMER_OTP_SECRET,
+  timestamp: () => admin.firestore.FieldValue.serverTimestamp(),
+  orderResponse: adminOrderResponse,
+  sendMail: async (message) => {
+    if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) throw Object.assign(new Error('SMTP is not configured'), { code: 'smtp_not_configured' });
+    if (!gmailTransporter) gmailTransporter = require('nodemailer').createTransport({
+      service: 'gmail', auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD },
+    });
+    await gmailTransporter.sendMail({ from: process.env.GMAIL_USER, ...message });
+  },
+});
+customerAuth.register(app);
 
 /**
  * Verify a Firebase ID token and the server-authoritative custom admin claim.
@@ -608,6 +624,9 @@ async function createPaidOrderWithFulfillment(orderId, orderData, inventoryItems
       return { created: false, order: existing.data() };
     }
 
+    if (orderData.payment?.gateway === 'razorpay' && (await transaction.get(database.collection('deletedPaymentOrders').doc(orderId))).exists) {
+      throw checkoutValidationError(409, 'This payment order has been archived.');
+    }
     const groups = inventoryGroups(inventoryItems);
     const stockDocuments = await Promise.all(groups.map(async (group) => ({
       group,
@@ -859,6 +878,10 @@ app.delete('/api/admin/orders/:orderId', async (req, res) => {
     // Deletion intentionally does not restore stock or imply a refund. Inventory
     // effects and payment records cannot be safely reversed from an admin delete.
     const batch = db.batch();
+    if (snapshot.data().payment?.gateway === 'razorpay') {
+      batch.set(db.collection('deletedPaymentOrders').doc(orderId), { deleted: true });
+      batch.delete(db.collection('pendingOrders').doc(orderId));
+    }
     batch.delete(orderRef);
     for (const status of FULFILLMENT_STATUSES) batch.delete(fulfillmentOrderRef(status, orderId));
     await batch.commit();
@@ -1634,6 +1657,8 @@ async function createPaymentOrderRequest(req, res, dependencies = {}) {
   try {
     // Resolve and validate again here. The payment amount is never taken from
     // the checkout preview or any browser-supplied price.
+    const customerIdentity = await (dependencies.customerIdentity || ((request) => customerAuth.identity(request)))(req);
+    checkoutDetails.customer.email = customerIdentity.email;
     const resolvedItems = await resolveCheckoutItems(items, dependencies.resolveProduct || resolveProductFromFirestore);
     await (dependencies.validateInventory || validateCheckoutInventory)(resolvedItems);
     const verifiedState = await (dependencies.lookupPin || lookupPin)(checkoutDetails.shipping.pinCode);
@@ -1660,6 +1685,7 @@ async function createPaymentOrderRequest(req, res, dependencies = {}) {
 
     // --- Store pending order context in Firestore for later verification ---
     const pendingOrderData = {
+      customerUid: customerIdentity.uid,
       items: resolvedItems.map(pendingOrderItem),
       subtotalAmount,
       taxAmount,
@@ -1713,7 +1739,7 @@ async function createPaymentOrderRequest(req, res, dependencies = {}) {
   } catch (error) {
     console.error('[Payment Error] Failed to create order:', error);
 
-    return res.status(Number.isInteger(error.statusCode) ? error.statusCode : 500).json({
+    return res.status(error.status || (Number.isInteger(error.statusCode) ? error.statusCode : 500)).json({
       success: false,
       message: error.message || 'Failed to create payment order.',
     });
@@ -1978,6 +2004,7 @@ async function createRazorpayPaidOrder(orderId, verification, source, dependenci
   if (existing.exists) {
     const recorded = existing.data();
     assertRecordedRazorpayPayment(orderId, recorded, verification.gatewayPaymentId);
+    await sendConfirmation(orderId, recorded, { db: database });
     return { created: false, order: recorded };
   }
 
@@ -2014,6 +2041,7 @@ async function createRazorpayPaidOrder(orderId, verification, source, dependenci
   const customer = pending.customer || {};
   const shipping = pending.shipping || {};
   const order = {
+    ...(typeof pending.customerUid === 'string' ? { customerUid: pending.customerUid } : {}),
     customer: {
       email: sanitizeString(customer.email, 254),
       name: sanitizeString(customer.name, 200),
@@ -2082,11 +2110,12 @@ async function handleRazorpayWebhookRequest(req, res, dependencies = {}) {
   const database = dependencies.database || db;
   const paymentGateway = dependencies.paymentGateway || gateway;
   const finalize = dependencies.finalize || createRazorpayPaidOrder;
-  if (!paymentGateway.verifyWebhookSignature(req.body, req.get('x-razorpay-signature'))) {
+  const signedBytes = req.rawBody ?? req.body;
+  if (!paymentGateway.verifyWebhookSignature(signedBytes, req.get('x-razorpay-signature'))) {
     return res.status(401).json({ success: false, message: 'Invalid webhook signature.' });
   }
   let event;
-  try { event = JSON.parse(req.body.toString('utf8')); } catch (_) {
+  try { event = JSON.parse(signedBytes.toString('utf8')); } catch (_) {
     return res.status(400).json({ success: false, message: 'Invalid webhook payload.' });
   }
   const eventId = req.get('x-razorpay-event-id');
@@ -2173,6 +2202,7 @@ async function verifyRazorpayPaymentRequest(req, res, dependencies = {}) {
         || Math.round(Number(verification.orderAmount) * 100) !== Math.round(paidTotal * 100)) {
         return res.status(401).json({ success: false, paymentStatus: 'unverified', message: 'Payment could not be verified for this order.' });
       }
+      await (dependencies.sendConfirmation || sendOrderConfirmationEmail)(orderId, paidOrder, { db: database });
       return res.status(200).json(paymentResponse(orderId, paidOrder));
     }
     const verification = await paymentGateway.verifyPayment({ orderId, paymentData: payment, orderDetails: pending.data() });

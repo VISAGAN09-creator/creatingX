@@ -25,6 +25,8 @@ import { TShirtCustomizer } from './features/tshirt-customizer/TShirtCustomizer'
 import { useCart } from './hooks/useCart';
 import { useCatalog } from './hooks/useCatalog';
 import { useRouter } from './hooks/useRouter';
+import { useCustomerAuth } from './hooks/useCustomerAuth';
+import { CustomerAccount } from './components/CustomerAccount';
 import { cartCanCheckout, cartSubtotal, resolveCartLines } from './utils/cartCatalog';
 import { scrollToHash } from './utils/scroll';
 import { mainWebsiteSectionPath } from './utils/sitePaths';
@@ -44,6 +46,7 @@ export default function App() {
   const cart = useCart();
   const catalog = useCatalog();
   const router = useRouter();
+  const customerSession = useCustomerAuth();
   const [searchOpen, setSearchOpen] = useState(false);
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
   const [checkoutPending, setCheckoutPending] = useState(false);
@@ -96,6 +99,9 @@ export default function App() {
   const effectiveActivePage =
     isTotdProduct && router.activePage === 'productDetail' ? 'totd' : router.activePage;
   const catalogueIsVisible = router.activePage === 'products';
+  const checkoutIsVisible = router.activePage === 'checkout';
+  const keepCheckoutMounted = checkoutIsVisible || (router.activePage === 'login'
+    && new URLSearchParams(window.location.hash.split('?')[1]).get('next') === '#checkout');
   const keepCatalogueMounted = catalogueIsVisible || (
     router.activePage === 'productDetail' && router.productReturnPage === 'products'
   );
@@ -124,6 +130,7 @@ export default function App() {
 
       {router.activePage !== 'checkout' && router.activePage !== 'paymentReturn' && (
         <Navbar
+          customerSession={customerSession}
           cartCount={cart.cartCount}
           onCartOpen={() => cart.setCartOpen(true)}
           onSearchOpen={() => setSearchOpen(true)}
@@ -134,6 +141,14 @@ export default function App() {
       )}
 
       <main className="relative z-[1] overflow-x-hidden">
+        {keepCheckoutMounted && <div hidden={!checkoutIsVisible} aria-hidden={!checkoutIsVisible}>
+          <CheckoutPage
+            session={customerSession}
+            lines={displayCartLines}
+            onClearCart={cart.clearCart}
+            onBack={() => router.navigateToHomeSection('#hero')}
+          />
+        </div>}
         {keepCatalogueMounted && (
           <div hidden={!catalogueIsVisible} aria-hidden={!catalogueIsVisible}>
             <ProductViewingPage
@@ -147,7 +162,9 @@ export default function App() {
           </div>
         )}
 
-        {router.activePage === 'terms-and-conditions' || router.activePage === 'privacy-policy' || router.activePage === 'refund-policy' || router.activePage === 'shipping-policy' ? (
+        {router.activePage === 'login' || router.activePage === 'account' || router.activePage === 'orders' ? (
+          <CustomerAccount session={customerSession} page={router.activePage} />
+        ) : router.activePage === 'terms-and-conditions' || router.activePage === 'privacy-policy' || router.activePage === 'refund-policy' || router.activePage === 'shipping-policy' ? (
           <PolicyPage slug={router.activePage} />
         ) : router.activePage === 'paymentReturn' ? (
           <PaymentReturnPage
@@ -156,15 +173,7 @@ export default function App() {
               router.navigateToHomeSection('#hero');
             }}
           />
-        ) : router.activePage === 'checkout' ? (
-          <CheckoutPage
-            lines={displayCartLines}
-            onClearCart={cart.clearCart}
-            onBack={() => {
-              router.navigateToHomeSection('#hero');
-            }}
-          />
-        ) : router.activePage === 'productDetail' ? (
+        ) : router.activePage === 'checkout' ? null : router.activePage === 'productDetail' ? (
           TOTD_ENABLED && isTotdProduct ? (
             <TOTDProductDetailsPage
               product={selectedProduct}

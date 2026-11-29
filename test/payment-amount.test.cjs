@@ -22,17 +22,18 @@ global.fetch = async (url, options) => {
 };
 const orderFetch = global.fetch;
 
-async function checkout({ price = 1, quantity = 1, state = 'Tamil Nadu', extra = {}, product = {}, mismatch = false } = {}) {
+async function checkout({ price = 1, quantity = 1, state = 'Tamil Nadu', extra = {}, product = {}, mismatch = false, identity = async () => ({ uid: 'verified', email: 'verified@example.invalid' }) } = {}) {
   requests.length = 0;
   returnedAmount = mismatch ? 200 : undefined;
   const stored = [];
   const res = { code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
-  await createPaymentOrderRequest({ body: {
+  await createPaymentOrderRequest({ get: () => undefined, body: {
     items: [{ id: 'others-667-XXL', quantity, size: 'XXL', price: 0.01 }],
     customer: { name: 'Dummy', email: 'dummy@example.invalid', phone: '9999999999' },
     shipping: { country: 'IN', state, pinCode: '600001', city: 'Dummy', doorNo: '1', addressLine1: 'Dummy' },
     ...extra,
   } }, res, {
+    ...(identity ? { customerIdentity: identity } : {}),
     database: { collection: (name) => ({ doc: (id) => ({ set: async (value) => stored.push({ name, id, value }) }) }) },
     paymentGateway: gateway,
     resolveProduct: async () => ({ collectionName: 'Others', docId: '667', selectedSize: 'XXL', data: { name: '667', price, sizes: { XXL: 100 }, ...product } }),
@@ -63,6 +64,20 @@ test('prices, quantities, decimal paise and shipping slabs change the real gatew
     assert.equal(res.code, 200);
     assert.equal(request.amount, amount);
   }
+});
+
+test('checkout requires authentication and saves only verified UID and email', async () => {
+  const guest = await checkout({ extra: { customerUid: 'forged' }, identity: null });
+  assert.equal(guest.res.code, 401);
+  assert.equal(guest.stored.length, 0);
+  assert.equal(guest.request, undefined);
+  const signed = await checkout({ extra: { customerUid: 'forged' } });
+  assert.equal(signed.stored[0].value.customerUid, 'verified');
+  assert.equal(signed.stored[0].value.customer.email, 'verified@example.invalid');
+  const expired = await checkout({ identity: async () => { throw Object.assign(new Error('Expired session'), { status: 401 }); } });
+  assert.equal(expired.res.code, 401);
+  assert.equal(expired.stored.length, 0);
+  assert.equal(expired.request, undefined);
 });
 
 test('client amount, tax, shipping and unsupported discount/coupon cannot change the charge', async () => {

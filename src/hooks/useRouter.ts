@@ -8,7 +8,7 @@ import { mainWebsiteSectionPath } from '../utils/sitePaths';
 // ============================================================================
 // Page types supported by the application router.
 // ============================================================================
-export type AppPage = 'home' | 'products' | 'productDetail' | 'checkout' | 'totd' | 'customize' | 'paymentReturn' | 'admin' | 'terms-and-conditions' | 'privacy-policy' | 'refund-policy' | 'shipping-policy';
+export type AppPage = 'home' | 'products' | 'productDetail' | 'checkout' | 'totd' | 'customize' | 'paymentReturn' | 'admin' | 'login' | 'account' | 'orders' | 'terms-and-conditions' | 'privacy-policy' | 'refund-policy' | 'shipping-policy';
 
 /** Pages the user can "return to" after viewing a product detail page. */
 type ReturnablePage = 'home' | 'products' | 'totd' | 'customize';
@@ -65,11 +65,13 @@ function pageFromHash(): AppPage {
   const policyPage = policyPageFromPath();
   if (policyPage) return policyPage;
   if (isAdminPath()) return 'admin';
+  const accountPage = hash.split('?')[0].slice(1);
+  if (accountPage === 'login' || accountPage === 'account' || accountPage === 'orders') return accountPage;
   if (isDisabledTotdRoute(hash)) return 'home';
   if (hash === '#checkout') return 'checkout';
   if (hash === '#admin') return 'admin';
   if (hash.startsWith('#payment-return')) return 'paymentReturn';
-  if (hash.startsWith('#product-')) return 'productDetail';
+  if (hash.startsWith('#product-')) return productIdFromHash() ? 'productDetail' : 'products';
   if (hash === '#totd') return 'totd';
   if (hash === '#products') return 'products';
   if (hash === '#customize' && CUSTOMIZER_ENABLED) return 'customize';
@@ -95,7 +97,7 @@ function orderIdFromPaymentReturnHash(): string | null {
 function productIdFromHash(): string | null {
   const hash = window.location.hash;
   if (!hash.startsWith('#product-') || isDisabledTotdRoute(hash)) return null;
-  return decodeURIComponent(hash.replace('#product-', ''));
+  try { return decodeURIComponent(hash.slice('#product-'.length)); } catch { return null; }
 }
 
 function returnablePage(value: AppPage | undefined): ReturnablePage | null {
@@ -209,7 +211,12 @@ export function useRouter(): UseRouterReturn {
         return;
       }
 
-      if (hash === '#checkout') {
+      const accountPage = hash.split('?')[0].slice(1);
+      if (accountPage === 'login' || accountPage === 'account' || accountPage === 'orders') {
+        setSelectedProductId(null);
+        setSelectedCatalogFilter(null);
+        setActivePage(accountPage);
+      } else if (hash === '#checkout') {
         setSelectedProductId(null);
         setSelectedCatalogFilter(null);
         setActivePage('checkout');
@@ -223,10 +230,11 @@ export function useRouter(): UseRouterReturn {
         setPaymentReturnOrderId(orderIdFromPaymentReturnHash());
         setActivePage('paymentReturn');
       } else if (hash.startsWith('#product-')) {
-        setSelectedProductId(decodeURIComponent(hash.replace('#product-', '')));
+        const id = productIdFromHash();
+        setSelectedProductId(id);
         const originPage = returnablePage(metadata?.origin?.page);
         if (originPage) setProductReturnPage(originPage);
-        setActivePage('productDetail');
+        setActivePage(id ? 'productDetail' : 'products');
       } else if (hash === '#totd') {
         setSelectedProductId(null);
         setSelectedCatalogFilter(null);

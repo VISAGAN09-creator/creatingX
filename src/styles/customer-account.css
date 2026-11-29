@@ -1,0 +1,39 @@
+/* Hallmark · shape: app screen · theme: VARATAAA existing system · genre: editorial · signature: purchase ledger · v2.0.0 */
+/* Hallmark · pre-emit critique: P3 H4 E4 S3 R5 V3 · weakest: specificity; real purchase snapshots carry the account screens. */
+:root { --account-body: 'Space Grotesk', sans-serif; --account-display: 'Syne', sans-serif; --account-focus: #333333; }
+html, body { overflow-x: clip; }
+.customer-account { max-width: 960px; margin: 0 auto; padding: 120px 24px 72px; color: var(--pure-black); background: var(--pure-white); font-family: var(--account-body); min-height: 65vh; }
+.customer-account h1, .customer-account h2, .customer-account h3 { overflow-wrap: break-word; min-width: 0; text-wrap: balance; }
+.customer-account h1 { font: 700 32px/1.2 var(--account-display); margin-bottom: 24px; }
+.customer-account h2 { font-size: 20px; font-weight: 600; }
+.customer-account h3 { font-size: 16px; font-weight: 600; }
+.customer-account p { margin: 12px 0; line-height: 1.6; }
+.customer-account form { display: grid; gap: 12px; max-width: 440px; margin: 24px 0; }
+.customer-account label { font-size: 14px; }
+.customer-account input { min-width: 0; min-height: 44px; border: 1px solid var(--dark-gray); padding: 12px; background: var(--pure-white); }
+.customer-account button { min-height: 44px; padding: 12px 16px; background: var(--pure-black); color: var(--pure-white); border: 1px solid var(--pure-black); font: inherit; cursor: pointer; }
+.customer-account .account-quiet { background: var(--pure-white); color: var(--pure-black); }
+.customer-account button:hover { background: var(--dark-gray); color: var(--pure-white); }
+.customer-account button:active { opacity: .8; }
+.customer-account button:disabled, .customer-account input:disabled { opacity: .55; cursor: not-allowed; }
+.customer-account :is(button, a, input):focus-visible, .account-nav-link:focus-visible { outline: 2px solid var(--account-focus); outline-offset: 3px; }
+.customer-account a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-underline-offset: 4px; }
+.customer-account a:hover { color: var(--dark-gray); }
+.account-login { max-width: 600px; }
+.account-login form, .account-login > button { width: 100%; max-width: none; }
+.account-actions, .account-nav, .account-order-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.account-nav { justify-content: flex-start; margin-bottom: 32px; border-bottom: 1px solid var(--mid-gray); padding-bottom: 16px; }
+.account-nav [aria-current] { font-weight: 700; }
+.account-avatar { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; }
+.account-order { padding: 24px 0; border-bottom: 1px solid var(--mid-gray); }
+.account-items { list-style: none; margin: 24px 0; padding: 0; }
+.account-items li { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 20px; padding: 16px 0; }
+.account-items li > div:only-child { grid-column: 1 / -1; }
+.account-product-image { width: 80px; height: 100px; object-fit: cover; }
+.account-total { font-size: 20px; font-weight: 600; }
+.account-order address { font-style: normal; line-height: 1.6; }
+.account-order p, .account-order address { overflow-wrap: anywhere; }
+.account-nav-link { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+.account-nav-link img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
+@media (max-width: 480px) { .customer-account { padding-inline: 20px; } .customer-account h1 { font-size: 28px; } }
+@media (prefers-reduced-motion: reduce) { .customer-account *, .account-nav-link { animation: none; transition: none; } }

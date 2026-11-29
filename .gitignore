@@ -17,9 +17,11 @@ firestore-upload/serviceAccountKey.json
 security-audit/
 Payment possiblities
 functions/server.cjs
+functions/customer-auth.cjs
 functions/gateway/
 functions/.env
 functions/node_modules/
 src/assets/
 .firebase/
 rzp-key.csv
+/HTB/
