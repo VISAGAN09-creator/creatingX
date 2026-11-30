@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { FirebaseError } from 'firebase/app';
 import { browserLocalPersistence, GoogleAuthProvider, linkWithCredential, setPersistence, signInWithCustomToken, signInWithPopup, type OAuthCredential } from 'firebase/auth';
 import { auth } from '../lib/firebase';
-import { customerApi, type CustomerProfile } from '../lib/customerApi';
+import { CustomerApiError, customerApi, type CustomerProfile } from '../lib/customerApi';
 import type { CustomerSession } from '../hooks/useCustomerAuth';
 import type { AdminOrder } from '../lib/adminApi';
 import { formatPrice } from '../utils/format';
@@ -13,9 +13,23 @@ function destination() {
   const next = new URLSearchParams(window.location.hash.split('?')[1]).get('next');
   return next && /^#(account|orders(?:\?id=[A-Za-z0-9_-]+)?|checkout|products|hero)$/.test(next) ? next : '#account';
 }
-function message(error: unknown) { return error instanceof Error ? error.message : 'Please try again.'; }
+function message(error: unknown) {
+  if (error instanceof CustomerApiError) {
+    if (error.code === 'otp_expired') return 'This code has expired. Request a new code.';
+    if (error.code === 'otp_missing') return 'No active code was found. Request a new code.';
+    if (error.code === 'otp_incorrect') return 'That code is incorrect. Try again or request a new code.';
+  }
+  return error instanceof Error ? error.message : 'Please try again.';
+}
 const date = (value: string | null) => value ? new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : 'Date unavailable';
 const status = (value: string | null | undefined) => (value || 'Unavailable').replace(/_/g, ' ');
+const OTP_PENDING_KEY = 'customer_otp_pending';
+function pendingOtp() {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(OTP_PENDING_KEY) || 'null');
+    return typeof value?.email === 'string' && typeof value?.sentAt === 'number' && value.sentAt + 5 * 60 * 1000 > Date.now() ? value : null;
+  } catch { return null; }
+}
 
 export function CustomerAccount({ session, page }: { session: CustomerSession; page: 'login' | 'account' | 'orders' }) {
   useEffect(() => {
@@ -39,10 +53,11 @@ function Logout({ session }: { session: CustomerSession }) {
 }
 
 function Login({ session }: { session: CustomerSession }) {
-  const [email, setEmail] = useState('');
+  const storedOtp = useRef(pendingOtp()).current;
+  const [email, setEmail] = useState(storedOtp?.email || '');
   const [code, setCode] = useState('');
-  const [sent, setSent] = useState(false);
-  const [until, setUntil] = useState(0);
+  const [sent, setSent] = useState(Boolean(storedOtp));
+  const [until, setUntil] = useState(storedOtp?.sentAt + 60000 || 0);
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -56,7 +71,9 @@ function Login({ session }: { session: CustomerSession }) {
     setBusy(true); setError('');
     try {
       await customerApi('/send-code', { method: 'POST', body: JSON.stringify({ email }) }, false);
-      setSent(true); setCode(''); setUntil(Date.now() + 60000);
+      const sentAt = Date.now();
+      sessionStorage.setItem(OTP_PENDING_KEY, JSON.stringify({ email: email.trim().toLowerCase(), sentAt }));
+      setSent(true); setCode(''); setUntil(sentAt + 60000);
     } catch (cause) { setError(message(cause)); } finally { setBusy(false); }
   }
   async function verify(event: FormEvent) {
@@ -70,6 +87,7 @@ function Login({ session }: { session: CustomerSession }) {
         await linkWithCredential(signed.user, pending.current.credential);
         pending.current = null;
       }
+      sessionStorage.removeItem(OTP_PENDING_KEY);
       window.location.hash = next.current;
     } catch (cause) { setError(cause instanceof FirebaseError ? 'Could not finish signing in. Please request a new code and try again.' : message(cause)); } finally { setBusy(false); }
   }
@@ -78,13 +96,14 @@ function Login({ session }: { session: CustomerSession }) {
     try {
       await setPersistence(auth, browserLocalPersistence);
       await signInWithPopup(auth, new GoogleAuthProvider());
+      sessionStorage.removeItem(OTP_PENDING_KEY);
       pending.current = null;
       window.location.hash = next.current;
     } catch (cause) {
       if (cause instanceof FirebaseError && cause.code === 'auth/account-exists-with-different-credential') {
         const credential = GoogleAuthProvider.credentialFromError(cause);
         const address = String(cause.customData?.email || '').toLowerCase();
-        if (credential && address) { pending.current = { email: address, credential }; setEmail(address); setSent(false); }
+        if (credential && address) { pending.current = { email: address, credential }; setEmail(address); setSent(false); sessionStorage.removeItem(OTP_PENDING_KEY); }
         setError('Verify this email with a code to securely connect Google to your account.');
       } else if (cause instanceof FirebaseError && ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(cause.code)) {
         setError('Google sign in was cancelled. You can try again.');
@@ -96,7 +115,7 @@ function Login({ session }: { session: CustomerSession }) {
       <label htmlFor="customer-email">Email address</label><input id="customer-email" type="email" autoComplete="email" required maxLength={254} value={email} disabled={busy || sent || Boolean(pending.current)} onChange={(event) => setEmail(event.target.value)} />
       {sent && <><p role="status">Code sent. Check your inbox and spam folder.</p><label htmlFor="customer-code">Six-digit code</label><input id="customer-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} autoFocus /></>}
       <button disabled={busy}>{busy ? 'Please wait…' : sent ? 'Verify OTP' : 'Verify Email'}</button>
-      {sent && <div className="account-actions"><button type="button" className="account-quiet" disabled={busy || cooldown > 0} onClick={() => void send()}>{cooldown ? `Resend in ${cooldown}s` : 'Resend OTP'}</button><button type="button" className="account-quiet" disabled={busy} onClick={() => { setSent(false); setCode(''); pending.current = null; }}>Change email</button></div>}
+      {sent && <div className="account-actions"><button type="button" className="account-quiet" disabled={busy || cooldown > 0} onClick={() => void send()}>{cooldown ? `Resend in ${cooldown}s` : 'Resend OTP'}</button><button type="button" className="account-quiet" disabled={busy} onClick={() => { setSent(false); setCode(''); pending.current = null; sessionStorage.removeItem(OTP_PENDING_KEY); }}>Change email</button></div>}
     </form>
     <p className="account-separator">Or</p><button className="account-quiet" disabled={busy} onClick={() => void google()}>Continue with Google</button>
     {error && <p role="alert">{error}</p>}

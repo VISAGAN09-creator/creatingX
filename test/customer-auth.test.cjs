@@ -28,6 +28,7 @@ function setup(overrides = {}) {
   let failMail = false;
   const mail = [];
   const logs = [];
+  const diagnostics = [];
   let user = null;
   let created = 0;
   const auth = {
@@ -43,9 +44,10 @@ function setup(overrides = {}) {
     sendMail: async (value) => { if (failMail) throw new Error('SMTP details must not escape'); mail.push(value); },
     orderResponse: (orderId, order) => ({ orderId, ...order }),
     logError: (line) => logs.push(line),
+    log: (line) => diagnostics.push(line),
     ...overrides,
   });
-  return { service, data, mail, auth, logs, advance: (ms) => { time += ms; }, code: () => mail.at(-1).text.match(/\b\d{6}\b/)[0],
+  return { service, data, mail, auth, logs, diagnostics, advance: (ms) => { time += ms; }, code: () => mail.at(-1).text.match(/\b\d{6}\b/)[0],
     setUser: (value) => { user = value; }, failMail: () => { failMail = true; }, created: () => created };
 }
 const email = 'customer@example.test';
@@ -85,7 +87,7 @@ test('SMTP failure logs only a safe category and invalidates its challenge', asy
 
 test('OTP delivery, hashed persistence, Firebase custom token and one-time consumption', async () => {
   const f = setup();
-  const sent = await f.service.sendCode(email, 'ip');
+  const sent = await f.service.sendCode(` ${email.toUpperCase()} `, 'ip');
   assert.match(f.code(), /^\d{6}$/);
   const stored = [...f.data.values()].find((value) => value.digest);
   assert.equal(stored.digest.length, 64);
@@ -94,6 +96,32 @@ test('OTP delivery, hashed persistence, Firebase custom token and one-time consu
   assert.equal((await f.service.verifyCode(email, f.code())).token, 'custom-token-customer-one');
   await assert.rejects(f.service.verifyCode(email, f.code()), { status: 400 });
   assert.equal(f.created(), 1);
+});
+test('OTP diagnostics and public failures distinguish record, expiry and comparison without secrets', async () => {
+  const express = require('express');
+  const f = setup(); const app = express(); app.use(express.json()); f.service.register(app);
+  const server = app.listen(0);
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/api/customer`;
+    const post = (path, body) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const missing = await post('/verify-code', { email, code: '000000' });
+    assert.equal((await missing.json()).code, 'otp_missing');
+    await f.service.sendCode(email, 'ip');
+    const wrong = await post('/verify-code', { email, code: f.code() === '000000' ? '111111' : '000000' });
+    assert.equal((await wrong.json()).code, 'otp_incorrect');
+    f.advance(300000);
+    const expired = await post('/verify-code', { email, code: f.code() });
+    assert.equal((await expired.json()).code, 'otp_expired');
+    const output = f.diagnostics.join('\n');
+    assert.match(output, /send-code received.*emailId=/);
+    assert.match(output, /otp-record written.*emailId=/);
+    assert.match(output, /verify-code record.*record=not_found.*result=otp_missing/);
+    assert.match(output, /verify-code record.*result=otp_expired.*expiry=failed/);
+    assert.match(output, /verify-code record.*result=otp_incorrect.*comparison=failed/);
+    assert.match(output, /otp-secret configured=true validLength=true/);
+    assert.doesNotMatch(output, new RegExp(f.code()));
+    assert.doesNotMatch(output, /test-only-key-with-at-least-32-bytes|customer@example\.test/);
+  } finally { await new Promise((resolve) => server.close(resolve)); }
 });
 test('five incorrect attempts lock even the correct OTP; expiry rejects', async () => {
   const f = setup(); await f.service.sendCode(email, 'ip');

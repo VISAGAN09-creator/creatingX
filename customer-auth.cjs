@@ -18,16 +18,22 @@ function diagnosticCode(error) {
   return Object.hasOwn(firestoreCodes, error?.code) ? firestoreCodes[error.code] : 'internal_error';
 }
 
-function createCustomerAuth({ database, auth, sendMail, secret, timestamp, orderResponse, now = Date.now, logError = console.error }) {
-  const digest = (email, challenge, code) => crypto.createHmac('sha256', secret()).update(`${email}\0${challenge}\0${code}`).digest('hex');
+function createCustomerAuth({ database, auth, sendMail, secret, timestamp, orderResponse, now = Date.now, logError = console.error, log = console.log }) {
+  const emailId = (email) => hash(email).slice(0, 12);
+  const diagnostic = (event, email, detail = '') => log(`[Customer Auth] ${event} emailId=${emailId(email)}${detail ? ` ${detail}` : ''}`);
+  const digest = (otpSecret, email, challenge, code) => crypto.createHmac('sha256', otpSecret).update(`${email}\0${challenge}\0${code}`).digest('hex');
   function ready() {
-    const code = !database ? 'database_unavailable' : !secret() ? 'otp_secret_missing' : Buffer.byteLength(secret()) < 32 ? 'otp_secret_short' : null;
+    const otpSecret = secret();
+    const code = !database ? 'database_unavailable' : !otpSecret ? 'otp_secret_missing' : Buffer.byteLength(otpSecret) < 32 ? 'otp_secret_short' : null;
+    log(`[Customer Auth] otp-secret configured=${Boolean(otpSecret)} validLength=${!code || code === 'database_unavailable'}`);
     if (code) throw failure(503, 'Sign in is temporarily unavailable. Please try again later.', code);
+    return otpSecret;
   }
   async function sendCode(emailValue, ip) {
-    ready();
     const email = emailAddress(emailValue);
+    diagnostic('send-code received', email);
     if (!validEmail(email)) throw failure(400, 'Enter a valid email address.');
+    const otpSecret = ready();
     const time = now();
     let code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
     const challenge = crypto.randomUUID();
@@ -43,14 +49,15 @@ function createCustomerAuth({ database, auth, sendMail, secret, timestamp, order
         throw failure(429, 'Please wait before requesting another code. Try again in an hour if the limit persists.');
       }
       // A resend must not accidentally issue the same six digits as the active code.
-      while (previous.digest && digest(email, previous.challenge, code) === previous.digest) {
+      while (previous.digest && digest(otpSecret, email, previous.challenge, code) === previous.digest) {
         code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
       }
-      tx.set(ref, { challenge, digest: digest(email, challenge, code), expiresAt: time + TTL,
+      tx.set(ref, { challenge, digest: digest(otpSecret, email, challenge, code), expiresAt: time + TTL,
         nextSendAt: time + COOLDOWN, attempts: 0, consumed: false,
         sentCount: emailCount + 1, windowStart: emailCount ? previous.windowStart : time });
       tx.set(ipRef, { count: ipCount + 1, windowStart: ipCount ? address.windowStart : time });
     });
+    diagnostic('otp-record written', email);
     try {
       await sendMail({ to: email, subject: 'Your VARATAAA verification code',
         text: `Your VARATAAA verification code is ${code}. It expires in five minutes. Do not share this code. If you did not request it, ignore this email.` });
@@ -66,20 +73,28 @@ function createCustomerAuth({ database, auth, sendMail, secret, timestamp, order
     return { success: true, cooldownSeconds: 60 };
   }
   async function verifyCode(emailValue, code) {
-    ready();
     const email = emailAddress(emailValue);
-    const rejected = () => failure(400, 'Code is incorrect or expired. Request a new code if needed.');
+    diagnostic('verify-code received', email);
+    const otpSecret = ready();
+    const rejected = (reason = 'otp_incorrect') => failure(400, 'Code is incorrect or expired. Request a new code if needed.', reason);
     if (!validEmail(email) || typeof code !== 'string' || !/^\d{6}$/.test(code)) throw rejected();
     const ref = database.collection('customerOtp').doc(hash(email));
-    const accepted = await database.runTransaction(async (tx) => {
+    const result = await database.runTransaction(async (tx) => {
       const snapshot = await tx.get(ref);
       const record = snapshot.data();
-      if (!record || record.consumed || record.expiresAt <= now() || record.attempts >= 5) return false;
-      const matches = crypto.timingSafeEqual(Buffer.from(record.digest, 'hex'), Buffer.from(digest(email, record.challenge, code), 'hex'));
+      if (!record) return 'otp_missing';
+      if (record.expiresAt <= now()) return 'otp_expired';
+      if (record.consumed || record.attempts >= 5) return 'otp_incorrect';
+      if (typeof record.challenge !== 'string' || !/^[a-f\d]{64}$/i.test(record.digest || '')) return 'otp_record_invalid';
+      const matches = crypto.timingSafeEqual(Buffer.from(record.digest, 'hex'), Buffer.from(digest(otpSecret, email, record.challenge, code), 'hex'));
       tx.update(ref, { attempts: record.attempts + 1, ...(matches ? { consumed: true, digest: '' } : {}) });
-      return matches;
+      return matches ? 'otp_matched' : 'otp_incorrect';
     });
-    if (!accepted) throw rejected();
+    const recordState = result === 'otp_missing' ? 'not_found' : 'found';
+    const expiry = result === 'otp_expired' ? 'failed' : result === 'otp_missing' ? 'not_checked' : 'passed';
+    const comparison = result === 'otp_matched' ? 'passed' : result === 'otp_incorrect' ? 'failed' : 'not_checked';
+    diagnostic('verify-code record', email, `record=${recordState} result=${result} expiry=${expiry} comparison=${comparison}`);
+    if (result !== 'otp_matched') throw rejected(result === 'otp_record_invalid' ? 'otp_incorrect' : result);
     let user;
     try { user = await auth().getUserByEmail(email); } catch (error) {
       if (error.code !== 'auth/user-not-found') throw error;
@@ -146,7 +161,9 @@ function createCustomerAuth({ database, auth, sendMail, secret, timestamp, order
       const category = diagnosticCode(error);
       const status = error.status || (category === 'internal_error' ? 500 : 503);
       if (status >= 500) logError(`[Customer Auth] ${req.route.path} failed: ${category}`);
-      return res.status(status).json({ success: false, message: error.status ? error.message : 'Account service is temporarily unavailable. Please try again.' });
+      const publicCode = ['otp_missing', 'otp_expired', 'otp_incorrect'].includes(error.code) ? error.code
+        : status >= 500 ? 'otp_unavailable' : error.status === 429 ? 'rate_limited' : 'invalid_request';
+      return res.status(status).json({ success: false, code: publicCode, message: error.status ? error.message : 'Account service is temporarily unavailable. Please try again.' });
     }
   };
   function register(app) {
