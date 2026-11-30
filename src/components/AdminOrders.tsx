@@ -187,6 +187,12 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
       }
       if (result.successful.length > 0) {
         setNotice(`${result.successful.length} fulfillment status update${result.successful.length === 1 ? '' : 's'} saved.`);
+        const emailIssues = result.successful.filter((update) => update.previousStatus === 'production'
+          && update.fulfillmentStatus === 'out_for_delivery' && update.outForDeliveryEmail !== 'sent');
+        if (emailIssues.length > 0) {
+          const emailMessage = `Out-for-delivery email ${emailIssues.length === 1 ? 'was' : 'were'} not sent: ${emailIssues.map((update) => `${update.orderId} (${update.outForDeliveryEmail || 'unavailable'})`).join(', ')}. Retriable delivery failures will be retried automatically.`;
+          setError((current) => current ? `${current} ${emailMessage}` : `Fulfillment status saved. ${emailMessage}`);
+        }
         refreshOrders();
       }
     } catch (saveError) {

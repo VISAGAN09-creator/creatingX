@@ -756,10 +756,10 @@ async function createPaidOrderWithFulfillment(orderId, orderData, inventoryItems
   });
 }
 
-async function transitionOrderFulfillment(orderId, nextStatus, adminUid) {
-  const orderRef = db.collection('orders').doc(orderId);
+async function transitionOrderFulfillment(orderId, nextStatus, adminUid, database = db) {
+  const orderRef = database.collection('orders').doc(orderId);
 
-  return db.runTransaction(async (transaction) => {
+  return database.runTransaction(async (transaction) => {
     const orderSnapshot = await transaction.get(orderRef);
     if (!orderSnapshot.exists) {
       const error = new Error('Order not found.');
@@ -769,25 +769,30 @@ async function transitionOrderFulfillment(orderId, nextStatus, adminUid) {
 
     const currentOrder = orderSnapshot.data();
     const previousStatus = fulfillmentStatusFromOrder(currentOrder);
+    const outForDeliveryEmail = previousStatus === 'production' && nextStatus === 'out_for_delivery'
+      ? { status: 'queued', transitionId: crypto.randomUUID(), attempts: 0, queuedAt: new Date().toISOString(), nextAttemptAt: new Date().toISOString() }
+      : null;
     const updatedOrder = {
       ...currentOrder,
       fulfillmentStatus: nextStatus,
       fulfillmentUpdatedAt: new Date().toISOString(),
       fulfillmentUpdatedBy: adminUid,
+      ...(outForDeliveryEmail ? { outForDeliveryEmail } : {}),
     };
 
     transaction.update(orderRef, {
       fulfillmentStatus: updatedOrder.fulfillmentStatus,
       fulfillmentUpdatedAt: updatedOrder.fulfillmentUpdatedAt,
       fulfillmentUpdatedBy: updatedOrder.fulfillmentUpdatedBy,
+      ...(outForDeliveryEmail ? { outForDeliveryEmail } : {}),
     });
-    transaction.set(fulfillmentOrderRef(nextStatus, orderId), updatedOrder);
+    transaction.set(fulfillmentOrderRef(nextStatus, orderId, database), updatedOrder);
 
     for (const status of FULFILLMENT_STATUSES) {
-      if (status !== nextStatus) transaction.delete(fulfillmentOrderRef(status, orderId));
+      if (status !== nextStatus) transaction.delete(fulfillmentOrderRef(status, orderId, database));
     }
 
-    return { previousStatus, order: updatedOrder };
+    return { previousStatus, order: updatedOrder, outForDeliveryEmailQueued: Boolean(outForDeliveryEmail) };
   });
 }
 
@@ -1050,7 +1055,10 @@ app.post('/api/admin/orders/fulfillment-status', async (req, res) => {
 
     try {
       const result = await transitionOrderFulfillment(orderId, fulfillmentStatus, req.adminUser.uid);
-      successful.push({ orderId, fulfillmentStatus, previousStatus: result.previousStatus });
+      const email = result.outForDeliveryEmailQueued
+        ? await sendOutForDeliveryEmail(orderId, { db })
+        : null;
+      successful.push({ orderId, fulfillmentStatus, previousStatus: result.previousStatus, ...(email ? { outForDeliveryEmail: email.status } : {}) });
     } catch (error) {
       console.error(`[Admin Orders] Failed to update fulfillment for ${orderId}:`, error.message);
       failed.push({
@@ -1943,6 +1951,7 @@ function escapeHtml(str) {
 }
 
 const ORDER_EMAIL_STATUS_FIELD = 'emailDelivery';
+const OUT_FOR_DELIVERY_EMAIL_STATUS_FIELD = 'outForDeliveryEmail';
 let gmailTransporter = null;
 const SAFE_EMAIL_RETRY_REASONS = new Set(['smtp_not_configured', 'smtp_configuration_missing', 'smtp_rejected']);
 
@@ -1986,6 +1995,28 @@ function orderConfirmationMessage(orderId, order, logoUrl = null) {
     subject: `VARATAAA order confirmation — ${orderId}`,
     text: `Hi ${order?.customer?.firstName || order?.customer?.name || 'Customer'},\n\nYour payment has been confirmed.\nOrder ID: ${orderId}\n\n${textItems}\n\nTotal paid: ${total}\nDispatch estimate: 7 Days to dispatch\n\nQuestions? handle2227@gmail.com or varataaah@gmail.com`,
     html: `<div style="margin:0 auto;max-width:600px;padding:24px;font-family:Arial,sans-serif;color:#171717;"><div style="margin:0 0 18px;">${logo}</div><h2 style="margin:0 0 16px;font-size:20px;">Order confirmed</h2><p>Hi ${customerName},</p><p>Your payment has been confirmed. We are preparing your order.</p><p><strong>Order ID:</strong> ${escapeHtml(orderId)}</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:20px 0;">${itemRows}</table><p style="font-size:18px;"><strong>Total paid:</strong> ${total}</p><p><strong>Dispatch estimate:</strong> 7 Days to dispatch</p><p style="margin-top:32px;color:#555;font-size:13px;">Need help? Contact <a href="mailto:handle2227@gmail.com" style="color:#171717;">handle2227@gmail.com</a> or <a href="mailto:varataaah@gmail.com" style="color:#171717;">varataaah@gmail.com</a></p></div>`,
+  };
+}
+
+function outForDeliveryMessage(orderId, order, logoUrl = null) {
+  const customerName = escapeHtml(order?.customer?.firstName || order?.customer?.name || 'Customer');
+  const items = Array.isArray(order?.items) ? order.items : [];
+  const productRows = items.map((item) => {
+    const name = escapeHtml(item?.name || 'Product');
+    const quantity = Number(item?.quantity) || 0;
+    return `<tr><td style="padding:10px 0;border-bottom:1px solid #e5e5e5;">${name}</td><td align="right" style="padding:10px 0;border-bottom:1px solid #e5e5e5;">${quantity}</td></tr>`;
+  }).join('') || '<tr><td style="padding:10px 0;">Product details unavailable</td><td></td></tr>';
+  const productText = items.map((item) => `${item?.name || 'Product'} x ${Number(item?.quantity) || 0}`).join(', ') || 'Product details unavailable';
+  const address = [order?.shipping?.doorNo, order?.shipping?.addressLine1 ?? order?.shipping?.address,
+    order?.shipping?.addressLine2 ?? order?.shipping?.apartment, order?.shipping?.city, order?.shipping?.state,
+    order?.shipping?.pinCode, order?.shipping?.country].filter(Boolean).join(', ') || 'Delivery address unavailable';
+  const logo = typeof logoUrl === 'string' && /^https:\/\//i.test(logoUrl)
+    ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;"><tr><td align="center"><img src="${escapeHtml(logoUrl)}" alt="VARATAAA" width="180" style="display:block;width:180px;max-width:100%;height:auto;border:0;"></td></tr><tr><td align="center" style="padding:8px 0 0;font-family:Arial,sans-serif;font-size:12px;font-weight:700;letter-spacing:2px;color:#171717;">VARATAAA</td></tr></table>`
+    : '<div style="text-align:center;font-family:Arial,sans-serif;font-size:26px;font-weight:700;letter-spacing:2px;color:#171717;">VARATAAA</div>';
+  return {
+    subject: 'Your VARATAAA Order Is Out for Delivery! 🚚',
+    text: `Hi ${order?.customer?.firstName || order?.customer?.name || 'Customer'},\n\nGood news! Your VARATAAA order is now out for delivery.\n\nYour product is on its way and should reach you soon. We hope you enjoy your purchase!\n\nOrder Details\nOrder ID: ${orderId}\nProduct: ${productText}\nDelivery Address: ${address}\n\nThank you for shopping with VARATAAA.\n\nStay stylish. Stay different.\n\nTeam VARATAAA`,
+    html: `<div style="margin:0;background:#f4f4f4;padding:24px 12px;font-family:Arial,sans-serif;color:#171717;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-collapse:collapse;"><tr><td style="padding:32px 28px 16px;border-top:5px solid #171717;">${logo}</td></tr><tr><td style="padding:12px 28px 32px;"><h1 style="margin:0 0 20px;font-size:24px;line-height:1.25;">Your order is out for delivery</h1><p style="margin:0 0 14px;line-height:1.6;">Hi ${customerName},</p><p style="margin:0 0 14px;line-height:1.6;">Good news! Your VARATAAA order is now out for delivery.</p><p style="margin:0 0 24px;line-height:1.6;">Your product is on its way and should reach you soon. We hope you enjoy your purchase!</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;background:#f8f8f8;"><tr><td style="padding:18px;"><h2 style="margin:0 0 12px;font-size:16px;">Order details</h2><p style="margin:0 0 12px;font-size:13px;line-height:1.5;"><strong>Order ID:</strong> ${escapeHtml(orderId)}</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:13px;"><tr><th align="left" style="padding:0 0 8px;border-bottom:1px solid #d8d8d8;">Product</th><th align="right" style="padding:0 0 8px;border-bottom:1px solid #d8d8d8;">Quantity</th></tr>${productRows}</table><p style="margin:14px 0 0;font-size:13px;line-height:1.5;"><strong>Delivery address:</strong><br>${escapeHtml(address)}</p></td></tr></table><p style="margin:28px 0 0;line-height:1.6;">Thank you for shopping with VARATAAA.</p><p style="margin:20px 0 0;font-weight:700;line-height:1.6;">Stay stylish. Stay different.<br>Team VARATAAA</p></td></tr></table></div>`,
   };
 }
 
@@ -2034,7 +2065,7 @@ function canResendEmail(order) {
       && Date.parse(delivery.updatedAt) < Date.now() - 15 * 60000));
 }
 
-async function sendOrderConfirmationEmail(orderId, _order, dependencies = {}) {
+async function sendOrderEmail(orderId, dependencies, { statusField, message, label, canManuallyRetry = () => false }) {
   const database = dependencies.db || db;
   if (!database) return { status: 'unavailable' };
   const orderRef = database.collection('orders').doc(orderId);
@@ -2045,27 +2076,29 @@ async function sendOrderConfirmationEmail(orderId, _order, dependencies = {}) {
     const snapshot = await transaction.get(orderRef);
     if (!snapshot.exists) return { claimed: false };
     const persistedOrder = snapshot.data() || {};
-    const existing = persistedOrder[ORDER_EMAIL_STATUS_FIELD];
+    const existing = persistedOrder[statusField];
+    const { nextAttemptAt: _nextAttemptAt, ...existingRecord } = existing || {};
     const safelyRetryable = existing?.status === 'failed'
       && (existing.attempts || 0) < 5 && SAFE_EMAIL_RETRY_REASONS.has(existing.reason);
     const automatic = (existing?.status === 'queued' || safelyRetryable) && !(existing.nextAttemptAt > now);
-    const eligible = dependencies.manual ? canResendEmail(persistedOrder) : automatic;
+    const eligible = dependencies.manual ? canManuallyRetry(persistedOrder) : automatic;
     if (!eligible) return { claimed: false, status: existing?.status || 'unknown' };
     const recipient = persistedOrder?.customer?.email;
     if (!validEmail(recipient)) {
-      transaction.update(orderRef, { [ORDER_EMAIL_STATUS_FIELD]: { status: 'skipped', updatedAt: now, reason: 'missing_or_invalid_recipient' } });
+      transaction.update(orderRef, { [statusField]: { ...existingRecord, status: 'skipped', updatedAt: now, reason: 'missing_or_invalid_recipient' } });
       return { claimed: false };
     }
     const attempts = (existing?.attempts || 0) + 1;
-    transaction.update(orderRef, { [ORDER_EMAIL_STATUS_FIELD]: { status: 'sending', attemptId, attempts, updatedAt: now } });
+    transaction.update(orderRef, { [statusField]: { ...existingRecord, status: 'sending', attemptId, attempts, updatedAt: now } });
     return { claimed: true, order: persistedOrder, recipient, attempts };
   });
 
   if (!claim.claimed) return { status: claim.status || 'skipped' };
   const finish = delivery => database.runTransaction(async transaction => {
-    const current = (await transaction.get(orderRef)).data()?.[ORDER_EMAIL_STATUS_FIELD];
+    const current = (await transaction.get(orderRef)).data()?.[statusField];
     if (current?.status === 'sending' && current.attemptId === attemptId) {
-      transaction.update(orderRef, { [ORDER_EMAIL_STATUS_FIELD]: { ...delivery, attemptId, attempts: claim.attempts } });
+      const { nextAttemptAt: _nextAttemptAt, ...currentRecord } = current;
+      transaction.update(orderRef, { [statusField]: { ...currentRecord, ...delivery, attemptId, attempts: claim.attempts } });
     }
   });
   let accepted = false;
@@ -2078,8 +2111,8 @@ async function sendOrderConfirmationEmail(orderId, _order, dependencies = {}) {
     }
     transporter = transporter || gmailTransporter;
     const logoUrl = await resolveWebsiteLogoUrl(database);
-    const message = orderConfirmationMessage(orderId, claim.order, logoUrl);
-    const result = await transporter.sendMail({ from: process.env.GMAIL_USER || 'VARATAAA', to: claim.recipient, ...message });
+    const email = message(orderId, claim.order, logoUrl);
+    const result = await transporter.sendMail({ from: process.env.GMAIL_USER || 'VARATAAA', to: claim.recipient, ...email });
     accepted = true;
     await finish({ status: 'sent', sentAt: new Date().toISOString(), messageId: result.messageId || null });
     return { status: 'sent' };
@@ -2092,10 +2125,27 @@ async function sendOrderConfirmationEmail(orderId, _order, dependencies = {}) {
     const reason = error.message === 'smtp_not_configured' ? 'smtp_configuration_missing' : safe ? 'smtp_rejected' : 'smtp_delivery_failed';
     const nextAttemptAt = new Date(Date.now() + 5 ** Math.min(4, claim.attempts) * 60000).toISOString();
     const providerCategory = reason === 'smtp_configuration_missing' ? 'not_configured' : smtpErrorCategory(error);
-    console.warn(`[Email] Order confirmation delivery failed for ${orderId}: ${reason} (${providerCategory})`);
+    console.warn(`[Email] ${label} delivery failed for ${orderId}: ${reason} (${providerCategory})`);
     try { await finish({ status: 'failed', ...(retry ? { nextAttemptAt } : {}), updatedAt: new Date().toISOString(), reason, providerCategory }); } catch (_) { /* order payment remains successful */ }
     return { status: 'failed' };
   }
+}
+
+async function sendOrderConfirmationEmail(orderId, _order, dependencies = {}) {
+  return sendOrderEmail(orderId, dependencies, {
+    statusField: ORDER_EMAIL_STATUS_FIELD,
+    message: orderConfirmationMessage,
+    label: 'Order confirmation',
+    canManuallyRetry: canResendEmail,
+  });
+}
+
+async function sendOutForDeliveryEmail(orderId, dependencies = {}) {
+  return sendOrderEmail(orderId, dependencies, {
+    statusField: OUT_FOR_DELIVERY_EMAIL_STATUS_FIELD,
+    message: outForDeliveryMessage,
+    label: 'Out-for-delivery notification',
+  });
 }
 
 function paymentResponse(orderId, order) {
@@ -2376,6 +2426,11 @@ async function reconcileRazorpayOrders(database = db, options = {}) {
       if (Date.now() > deadline + 60000) break;
       await sendOrderConfirmationEmail(doc.id, null, { db: database, transporter: options.transporter });
     }
+    const deliveryDue = await database.collection('orders').where('outForDeliveryEmail.nextAttemptAt', '<=', new Date().toISOString()).limit(5).get();
+    for (const doc of deliveryDue.docs) {
+      if (Date.now() > deadline + 60000) break;
+      await sendOutForDeliveryEmail(doc.id, { db: database, transporter: options.transporter });
+    }
   } finally {
     await database.runTransaction(async tx => {
       if ((await tx.get(job)).data()?.owner === owner) tx.set(job, { cursor, leaseUntil: 0, owner: null });
@@ -2571,4 +2626,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { deletePendingOrder, deleteProductionOrder, limitAdminOperation, adminQuota, reconcileRazorpayOrders, recoverRazorpayOrder, sendOrderConfirmationEmail, createPaymentOrderRequest, resolveCheckoutItems, app, calculateCheckoutPricing, validateCheckoutDetails, pendingOrderItem, paidOrderItem, parseNewProductSizes, coupleStockAdapters, createPaidOrderWithFulfillment, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest, claimRazorpayEvent, selectCollectionAddition, pendingAdminOrderResponse, isAdminOrderFilter };
+module.exports = { deletePendingOrder, deleteProductionOrder, limitAdminOperation, adminQuota, reconcileRazorpayOrders, recoverRazorpayOrder, sendOrderConfirmationEmail, sendOutForDeliveryEmail, transitionOrderFulfillment, outForDeliveryMessage, createPaymentOrderRequest, resolveCheckoutItems, app, calculateCheckoutPricing, validateCheckoutDetails, pendingOrderItem, paidOrderItem, parseNewProductSizes, coupleStockAdapters, createPaidOrderWithFulfillment, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest, claimRazorpayEvent, selectCollectionAddition, pendingAdminOrderResponse, isAdminOrderFilter };

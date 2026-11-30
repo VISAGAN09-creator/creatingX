@@ -7,7 +7,7 @@ const test = require('node:test');
 // tests away from the developer's root .env and real payment/email credentials.
 const originalCwd = process.cwd();
 process.chdir(os.tmpdir());
-const { app, deletePendingOrder, deleteProductionOrder, reconcileRazorpayOrders, recoverRazorpayOrder, sendOrderConfirmationEmail, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest } = require('../server.cjs');
+const { app, deletePendingOrder, deleteProductionOrder, reconcileRazorpayOrders, recoverRazorpayOrder, sendOrderConfirmationEmail, sendOutForDeliveryEmail, transitionOrderFulfillment, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest } = require('../server.cjs');
 process.chdir(originalCwd);
 
 function fakeDatabase() {
@@ -36,25 +36,24 @@ function fakeDatabase() {
   });
   return {
     collection: name => {
-      let after = '', limit = Infinity, due, reason;
+      let after = '', limit = Infinity;
+      const filters = [];
       return {
         doc: id => reference(name, id),
         orderBy() { return this; },
         startAfter(id) { after = id; return this; },
         limit(count) { limit = count; return this; },
         where(field, op, value) {
-          if (field === 'emailDelivery.reason' && op === '==') reason = value;
-          else {
-            assert.deepEqual([field, op], ['emailDelivery.nextAttemptAt', '<=']);
-            due = value;
-          }
+          filters.push({ field, op, value });
           return this;
         },
         async get() {
           const docs = [...documents.keys()].sort().filter(key => key.startsWith(name + '/'))
             .map(key => key.slice(name.length + 1)).filter(id => id > after)
-            .filter(id => !due || documents.get(name + '/' + id).emailDelivery?.nextAttemptAt <= due)
-            .filter(id => !reason || documents.get(name + '/' + id).emailDelivery?.reason === reason)
+            .filter(id => filters.every(({ field, op, value }) => {
+              const actual = field.split('.').reduce((record, key) => record?.[key], documents.get(name + '/' + id));
+              return op === '<=' ? actual <= value : op === '==' ? actual === value : false;
+            }))
             .slice(0, limit).map(id => ({ id, ...snapshot(reference(name, id)) }));
           return { docs, size: docs.length };
         },
@@ -628,6 +627,69 @@ test('SMTP acceptance followed by a failed receipt write keeps the durable sendi
   await deliver();
   assert.equal(accepted, 1);
   assert.equal(database.read('orders', id).emailDelivery.status, 'sending');
+});
+
+test('out-for-delivery notification is claimed once per production transition and retries safe SMTP failures', async () => {
+  const database = fakeDatabase();
+  const id = 'order_delivery';
+  database.seed('orders', id, {
+    ...pendingOrder(id), status: 'paid', fulfillmentStatus: 'production',
+    customer: { name: 'Delivery Buyer', email: 'buyer@example.invalid' },
+  });
+  let sends = 0;
+  const transporter = { async sendMail(message) {
+    sends++;
+    assert.equal(message.subject, 'Your VARATAAA Order Is Out for Delivery! 🚚');
+    assert.match(message.html, /Your order is out for delivery/);
+    assert.match(message.text, /Delivery Address: 1, Dummy address, Delhi, Delhi, 110001, IN/);
+    if (sends === 1) throw Object.assign(new Error('temporary rejection'), { responseCode: 451 });
+    return { messageId: 'delivery-' + sends };
+  } };
+
+  const transition = await transitionOrderFulfillment(id, 'out_for_delivery', 'admin_fixture', database);
+  assert.equal(transition.previousStatus, 'production');
+  assert.equal(transition.outForDeliveryEmailQueued, true);
+  assert.equal(database.read('orders', id).fulfillmentStatus, 'out_for_delivery');
+  assert.equal((await sendOutForDeliveryEmail(id, { db: database, transporter })).status, 'failed');
+  const failed = database.read('orders', id).outForDeliveryEmail;
+  assert.equal(failed.status, 'failed');
+  assert.ok(failed.nextAttemptAt);
+
+  await sendOutForDeliveryEmail(id, { db: database, transporter });
+  assert.equal(sends, 1);
+  database.seed('orders', id, { ...database.read('orders', id), outForDeliveryEmail: { ...failed, nextAttemptAt: '2000-01-01T00:00:00.000Z' } });
+  await Promise.all([
+    sendOutForDeliveryEmail(id, { db: database, transporter }),
+    sendOutForDeliveryEmail(id, { db: database, transporter }),
+  ]);
+  assert.equal(sends, 2);
+  assert.equal(database.read('orders', id).outForDeliveryEmail.status, 'sent');
+
+  const refresh = await transitionOrderFulfillment(id, 'out_for_delivery', 'admin_fixture', database);
+  assert.equal(refresh.outForDeliveryEmailQueued, false);
+  await sendOutForDeliveryEmail(id, { db: database, transporter });
+  assert.equal(sends, 2);
+
+  for (const [orderId, status, nextStatus] of [
+    ['order_production_delivered', 'production', 'delivered'],
+    ['order_delivery_delivered', 'out_for_delivery', 'delivered'],
+  ]) {
+    database.seed('orders', orderId, { ...pendingOrder(orderId), status: 'paid', fulfillmentStatus: status });
+    const result = await transitionOrderFulfillment(orderId, nextStatus, 'admin_fixture', database);
+    assert.equal(result.outForDeliveryEmailQueued, false);
+    assert.equal(database.read('orders', orderId).outForDeliveryEmail, undefined);
+  }
+});
+
+test('out-for-delivery notification records a skipped delivery without reverting fulfillment', async () => {
+  const database = fakeDatabase();
+  const id = 'order_delivery_missing_email';
+  database.seed('orders', id, { ...pendingOrder(id), status: 'paid', fulfillmentStatus: 'production', customer: { name: 'No Email' } });
+  await transitionOrderFulfillment(id, 'out_for_delivery', 'admin_fixture', database);
+  const result = await sendOutForDeliveryEmail(id, { db: database, transporter: { sendMail: async () => assert.fail('invalid recipient must not send') } });
+  assert.equal(result.status, 'skipped');
+  assert.equal(database.read('orders', id).fulfillmentStatus, 'out_for_delivery');
+  assert.equal(database.read('orders', id).outForDeliveryEmail.reason, 'missing_or_invalid_recipient');
 });
 
 

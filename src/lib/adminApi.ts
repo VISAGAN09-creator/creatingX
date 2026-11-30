@@ -134,7 +134,7 @@ export type WalkInOrderResult = {
 
 export type FulfillmentSaveResult = {
   success: boolean;
-  successful: Array<{ orderId: string; fulfillmentStatus: FulfillmentStatus; previousStatus: FulfillmentStatus }>;
+  successful: Array<{ orderId: string; fulfillmentStatus: FulfillmentStatus; previousStatus: FulfillmentStatus; outForDeliveryEmail?: string }>;
   failed: Array<{ orderId: string | null; message: string }>;
 };
 
