@@ -73,6 +73,8 @@ export type AdminOrder = {
   fulfillmentStatus: FulfillmentStatus;
   createdAt: string | null;
   isPending?: boolean;
+  canResendEmail?: boolean;
+  inventoryConflict?: boolean;
 };
 
 type OrdersResponse = {
@@ -170,6 +172,17 @@ export async function createWalkInOrder(payload: WalkInOrderPayload): Promise<Wa
     throw new Error(result?.message || 'Unable to create walk-in order.');
   }
   return result;
+}
+
+export async function recoverAdminOrder(order: AdminOrder): Promise<string> {
+  const action = order.isPending ? 'recover' : 'resend-email';
+  const { body } = await adminFetch(`/admin/orders/${encodeURIComponent(order.orderId)}/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ resolveInventory: order.inventoryConflict === true }),
+  });
+  if (!body?.message) throw new Error('No recovery result received. Refresh this order.');
+  return body.message;
 }
 
 export async function deleteAdminOrder(orderId: string): Promise<void> {

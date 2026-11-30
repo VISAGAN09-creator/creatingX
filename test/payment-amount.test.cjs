@@ -141,3 +141,24 @@ test('frontend opens only the backend order with a matching displayed amount and
   assert.equal(errors.length, 5);
   delete global.window;
 });
+
+
+test('order lookup accepts one matching INR capture and holds refunded or ambiguous attempts', async t => {
+  const payment = { id: 'pay_mock', order_id: 'order_mock', amount: 6100, currency: 'INR', status: 'captured' };
+  let items = [];
+  t.mock.method(global, 'fetch', async url => {
+    assert.equal(url, 'https://api.razorpay.com/v1/orders/order_mock/payments');
+    return { ok: true, json: async () => ({ items }) };
+  });
+  const verify = () => gateway.verifyWebhookPayment({ orderId: 'order_mock' });
+  for (const change of [{ status: 'failed' }, { status: 'authorized' }, { currency: 'USD' },
+    { order_id: 'order_other' }, { amount_refunded: 1 }, { refund_status: 'full' }]) {
+    items = [{ ...payment, ...change }];
+    assert.equal((await verify()).verified, false);
+  }
+  items = [payment, { ...payment, id: 'pay_second' }];
+  assert.equal((await verify()).verified, false);
+  items = [{ ...payment, status: 'failed' }, payment];
+  assert.equal((await verify()).orderAmount, 61);
+  assert.equal((await verify()).verified, true);
+});

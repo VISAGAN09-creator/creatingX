@@ -6,6 +6,7 @@ import {
   type FulfillmentStatus,
   fetchAdminOrders,
   deleteAdminOrder,
+  recoverAdminOrder,
   saveFulfillmentStatuses,
 } from '../lib/adminApi';
 import { cn } from '../lib/utils';
@@ -177,6 +178,29 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
     }
   };
 
+  const [recovering, setRecovering] = useState<string | null>(null);
+  const recoverOrder = async (order: AdminOrder) => {
+    const details = [order.orderId, customerName(order), formatPrice(order.pricing.total)].join(' | ');
+    const prompt = order.isPending
+      ? 'Verify payment directly with Razorpay and finalize this order if capture is confirmed?'
+      : 'Check Gmail Sent for this order first. Confirm that the message was never delivered before resending.';
+    const review = order.inventoryConflict
+      ? '\nConfirm the stock issue is resolved and fulfillment may proceed. To refund instead, cancel and confirm the refund in Razorpay.'
+      : '';
+    if (!window.confirm(`${details}\n\n${prompt}${review}`)) return;
+    setRecovering(order.orderId);
+    setError(null);
+    setNotice(null);
+    try {
+      setNotice(`${order.orderId} - ${await recoverAdminOrder(order)}`);
+      setRefreshKey(key => key + 1);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Recovery could not be verified.');
+    } finally {
+      setRecovering(null);
+    }
+  };
+
   const deleteOrder = async (order: AdminOrder) => {
     if (deletingOrderId) return;
     if (!window.confirm('Are you sure you want to delete this order? This action cannot be undone.')) return;
@@ -299,6 +323,11 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
                         <td className="px-5 py-4 align-top"><p className="text-zinc-200">{order.orderType === 'walk-in' ? 'Walk-in' : 'Online'}</p><p className="mt-1 text-xs capitalize text-zinc-400">{order.payment.method === 'other' ? order.payment.otherMethod || 'Other' : order.payment.method || order.payment.gateway || '—'}</p><p className="mt-1 text-xs text-zinc-500">{order.paymentStatus || '—'}</p></td>
                         <td className="px-5 py-4 align-top whitespace-nowrap text-zinc-300">{formatOrderDate(order.createdAt)}{!order.isPending && <button type="button" onClick={() => void deleteOrder(order)} disabled={Boolean(deletingOrderId)} className="mt-2 block rounded-lg border border-red-400/30 px-2 py-1 text-xs text-red-200 hover:bg-red-400/10 disabled:opacity-50">{deletingOrderId === order.orderId ? 'Deleting…' : 'Delete'}</button>}</td>
                         <td className="px-2 py-4 align-top">
+                          {(order.isPending || order.canResendEmail) && (
+                            <Button type="button" size="default" variant="outline" disabled={Boolean(recovering)} onClick={() => void recoverOrder(order)}>
+                              {recovering === order.orderId ? 'Checking...' : order.isPending ? 'Verify & Recover' : 'Resend confirmation'}
+                            </Button>
+                          )}
                           {!order.isPending && (
                             <button type="button" onClick={() => setEditingOrderId(isEditing ? null : order.orderId)} aria-label={`Edit fulfillment status for order ${order.orderId}`} aria-expanded={isEditing} className="grid size-9 place-items-center rounded-lg border border-white/15 text-zinc-300 transition hover:border-white/40 hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/30">
                               <Pencil size={15} aria-hidden="true" />

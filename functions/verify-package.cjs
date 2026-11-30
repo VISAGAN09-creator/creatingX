@@ -18,11 +18,15 @@ let app;
 try {
   process.chdir(os.tmpdir());
   ({ app } = require('./server.cjs'));
+  const scheduled = require('./index.js').reconcileRazorpayOrders;
+  // The SDK needs a project name to construct local trigger metadata.
+  process.env.GCLOUD_PROJECT ||= 'demo-package-verification';
+  assert.equal(scheduled.__endpoint.scheduleTrigger.schedule, 'every 15 minutes');
 } finally {
   process.chdir(originalCwd);
 }
 
-for (const route of ['/api/checkout-preview', '/api/create-order', '/api/verify-payment', '/api/razorpay-webhook', '/api/customer/send-code', '/api/customer/verify-code']) {
+for (const route of ['/api/checkout-preview', '/api/create-order', '/api/verify-payment', '/api/razorpay-webhook', '/api/admin/orders/:orderId/recover', '/api/admin/orders/:orderId/resend-email', '/api/customer/send-code', '/api/customer/verify-code']) {
   assert.ok(
     app.router.stack.some((layer) => layer.route?.path === route && layer.route.methods.post),
     `Functions package is missing POST ${route}.`,

@@ -7,7 +7,7 @@ const test = require('node:test');
 // tests away from the developer's root .env and real payment/email credentials.
 const originalCwd = process.cwd();
 process.chdir(os.tmpdir());
-const { createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest } = require('../server.cjs');
+const { app, reconcileRazorpayOrders, recoverRazorpayOrder, sendOrderConfirmationEmail, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest } = require('../server.cjs');
 process.chdir(originalCwd);
 
 function fakeDatabase() {
@@ -35,7 +35,31 @@ function fakeDatabase() {
     delete() { documents.delete(this.path); return Promise.resolve(); },
   });
   return {
-    collection: (name) => ({ doc: (id) => reference(name, id) }),
+    collection: name => {
+      let after = '', limit = Infinity, due, reason;
+      return {
+        doc: id => reference(name, id),
+        orderBy() { return this; },
+        startAfter(id) { after = id; return this; },
+        limit(count) { limit = count; return this; },
+        where(field, op, value) {
+          if (field === 'emailDelivery.reason' && op === '==') reason = value;
+          else {
+            assert.deepEqual([field, op], ['emailDelivery.nextAttemptAt', '<=']);
+            due = value;
+          }
+          return this;
+        },
+        async get() {
+          const docs = [...documents.keys()].sort().filter(key => key.startsWith(name + '/'))
+            .map(key => key.slice(name.length + 1)).filter(id => id > after)
+            .filter(id => !due || documents.get(name + '/' + id).emailDelivery?.nextAttemptAt <= due)
+            .filter(id => !reason || documents.get(name + '/' + id).emailDelivery?.reason === reason)
+            .slice(0, limit).map(id => ({ id, ...snapshot(reference(name, id)) }));
+          return { docs, size: docs.length };
+        },
+      };
+    },
     seed: (collection, id, value) => documents.set(`${collection}/${id}`, structuredClone(value)),
     read: (collection, id) => documents.get(`${collection}/${id}`),
     count: (collection) => [...documents.keys()].filter((key) => key.startsWith(`${collection}/`)).length,
@@ -49,6 +73,7 @@ function fakeDatabase() {
               ? { ...(documents.get(ref.path) || {}), ...structuredClone(value) }
               : structuredClone(value));
           }),
+          delete: ref => writes.push(() => documents.delete(ref.path)),
           update: (ref, value) => writes.push(() => {
             documents.set(ref.path, { ...(documents.get(ref.path) || {}), ...structuredClone(value) });
           }),
@@ -76,7 +101,7 @@ function pendingOrder(orderId) {
     }],
     totalAmount: 100, taxAmount: 0, shippingAmount: 0,
     customer: { name: 'Dummy Customer', email: 'dummy@example.invalid', phone: '9999999999' },
-    shipping: { country: 'IN', state: 'Delhi', pinCode: '110001', addressLine1: 'Dummy address' },
+    shipping: { country: 'IN', doorNo: '1', city: 'Delhi', state: 'Delhi', pinCode: '110001', addressLine1: 'Dummy address' },
     status: 'pending',
   };
 }
@@ -179,7 +204,7 @@ test('Functions pre-parsed JSON uses the same preserved bytes for signature and 
   const res = response();
   await handleRazorpayWebhookRequest(req, res, { database, paymentGateway: webhookGateway() });
   assert.equal(res.code, 200);
-  assert.equal(database.read('pendingOrders', id).status, 'payment_failed');
+  assert.equal(database.read('pendingOrders', id).status, 'pending');
 });
 
 test('an archived payment cannot allocate stock from stale pending context', async () => {
@@ -457,11 +482,12 @@ test('captured webhook with 200 paise cannot finalize a persisted 6100 paise che
     }),
   });
   assert.equal(res.code, 500);
+  assert.equal(database.read('pendingOrders', 'order_amount').recoveryIssue, 'amount_mismatch');
   assert.equal(database.count('orders'), 0);
   assert.equal(database.read('products', 'tee').sizes.M, 1);
 });
 
-test('failed webhook still marks a pending payment as failed', async () => {
+test('failed webhook preserves the pending checkout', async () => {
   const database = fakeDatabase();
   database.seed('pendingOrders', 'order_failed', pendingOrder('order_failed'));
   const res = response();
@@ -469,6 +495,203 @@ test('failed webhook still marks a pending payment as failed', async () => {
     database, paymentGateway: webhookGateway(),
   });
   assert.equal(res.code, 200);
-  assert.equal(database.read('pendingOrders', 'order_failed').paymentStatus, 'failed');
+  assert.deepEqual(database.read('pendingOrders', 'order_failed'), pendingOrder('order_failed'));
+  assert.equal(database.count('orders'), 0);
+});
+
+
+for (const source of ['admin', 'scheduled']) {
+  test(`concurrent ${source} recovery and capture webhook commit one checkout and one email`, async () => {
+    const id = 'order_race';
+    const database = fakeDatabase();
+    const checkout = { ...pendingOrder(id), createdAt: '2020-01-01T10:00:00Z' };
+    database.seed('pendingOrders', id, checkout);
+    database.seed('products', 'tee', { sizes: { M: 2 } });
+    let sent = 0;
+    const transporter = { sendMail: async () => ({ messageId: String(++sent) }) };
+    const options = { database, paymentGateway: webhookGateway(),
+      sendConfirmation: (key, order) => sendOrderConfirmationEmail(key, order, { db: database, transporter }) };
+    const res = response();
+    const [result] = await Promise.all([recoverRazorpayOrder(id, source, options),
+      handleRazorpayWebhookRequest(capturedWebhook(id), res, options)]);
+    assert.equal(res.code, 200);
+    assert.ok(['created', 'already_paid'].includes(result.outcome));
+    assert.equal(database.count('orders'), 1);
+    assert.equal(database.count('orders_production'), 1);
+    assert.equal(database.read('orders', id).createdAt, checkout.createdAt);
+    assert.equal(database.read('products', 'tee').sizes.M, 1);
+    assert.equal(database.read('pendingOrders', id), undefined);
+    assert.equal(sent, 1);
+
+    database.seed('pendingOrders', id, checkout);
+    await recoverRazorpayOrder(id, 'admin', options);
+    assert.equal(database.read('pendingOrders', id), undefined);
+    assert.equal(sent, 1);
+    database.seed('pendingOrders', id, checkout);
+    await database.collection('orders_production').doc(id).delete();
+    await assert.rejects(recoverRazorpayOrder(id, 'admin', options));
+    assert.deepEqual(database.read('pendingOrders', id), checkout);
+  });
+}
+
+test('scheduler pages through older unpaid records, takes an exclusive lease and recovers a later capture', async () => {
+  const database = fakeDatabase();
+  const calls = [];
+  for (let n = 0; n < 12; n++) {
+    const id = 'order_' + String(n).padStart(2, '0');
+    database.seed('pendingOrders', id, { ...pendingOrder(id), createdAt: '2020-01-01' });
+  }
+  database.seed('products', 'tee', { sizes: { M: 1 } });
+  const options = { paymentGateway: { async verifyWebhookPayment({orderId}) {
+    calls.push(orderId);
+    return orderId === 'order_11' ? capturedPayment(orderId) : { verified: false, paymentStatus: 'authorized' };
+  } }, sendConfirmation: async (id, order) => sendOrderConfirmationEmail(id, order, { db: database,
+    transporter: { sendMail: async () => ({ messageId: 'fixture' }) } }) };
+  await Promise.all([reconcileRazorpayOrders(database, options), reconcileRazorpayOrders(database, options)]);
+  assert.equal(calls.length, 10);
+  await reconcileRazorpayOrders(database, options);
+  assert.equal(new Set(calls).size, 12);
+  assert.equal(database.count('pendingOrders'), 11);
+  assert.equal(database.read('orders', 'order_11').createdAt, '2020-01-01');
+  assert.equal(database.read('_config', 'paymentRecovery').cursor, '');
+});
+
+test('timeout leaves checkout untouched and a later webhook retry finalizes it', async () => {
+  const id = 'order_timeout';
+  const database = fakeDatabase();
+  database.seed('pendingOrders', id, pendingOrder(id));
+  database.seed('products', 'tee', { sizes: { M: 1 } });
+  const paymentGateway = webhookGateway();
+  const options = { database, paymentGateway, sendConfirmation: async () => ({ status: 'sent' }) };
+  paymentGateway.verifyWebhookPayment = async () => { throw Object.assign(new Error('timeout'), { name: 'TimeoutError' }); };
+  const first = response();
+  await handleRazorpayWebhookRequest(capturedWebhook(id), first, options);
+  assert.ok(first.code >= 500);
+  assert.deepEqual(database.read('pendingOrders', id), pendingOrder(id));
+  for (const status of ['failed', 'authorized', 'unknown']) {
+    paymentGateway.verifyWebhookPayment = async () => ({ verified: false, paymentStatus: status });
+    assert.equal((await recoverRazorpayOrder(id, 'admin', options)).outcome, 'unconfirmed');
+    assert.deepEqual(database.read('pendingOrders', id), pendingOrder(id));
+  }
+  options.paymentGateway = webhookGateway();
+  const retry = response();
+  await handleRazorpayWebhookRequest(capturedWebhook(id), retry, options);
+  assert.equal(retry.code, 200);
+  assert.equal(database.count('orders'), 1);
+});
+
+test('a definite temporary SMTP rejection is retried after backoff; ambiguous disconnects are held', async () => {
+  const database = fakeDatabase();
+  const id = 'order_mail';
+  const order = { ...pendingOrder(id), status: 'paid', emailDelivery: { status: 'queued' }, payment: { gateway: 'razorpay' } };
+  database.seed('orders', id, order);
+  let count = 0;
+  const transporter = { async sendMail() {
+    if (++count === 1) throw Object.assign(new Error('temporary rejection'), { responseCode: 451 });
+    return { messageId: 'fixture' };
+  } };
+  const send = () => sendOrderConfirmationEmail(id, order, { db: database, transporter });
+  assert.equal((await send()).status, 'failed');
+  await send();
+  assert.equal(count, 1);
+  const delivery = database.read('orders', id).emailDelivery;
+  database.seed('orders', id, { ...order, emailDelivery: { ...delivery, nextAttemptAt: '2000-01-01' } });
+  await Promise.all([send(), send()]);
+  assert.equal(count, 2);
+  assert.equal(database.read('orders', id).emailDelivery.status, 'sent');
+  database.seed('orders', id, order);
+  transporter.sendMail = async () => { count++; throw Object.assign(new Error('Timeout'), { code: 'ETIMEDOUT', command: 'CONN' }); };
+  await send();
+  await send();
+  assert.equal(count, 3);
+  assert.equal(database.read('orders', id).emailDelivery.nextAttemptAt, undefined);
+});
+
+test('SMTP acceptance followed by a failed receipt write keeps the durable sending claim', async () => {
+  const database = fakeDatabase();
+  const id = 'order_crash';
+  database.seed('orders', id, { ...pendingOrder(id), emailDelivery: { status: 'queued' } });
+  const transaction = database.runTransaction.bind(database);
+  let failReceipt = false;
+  database.runTransaction = callback => {
+    if (failReceipt) {
+      failReceipt = false;
+      throw new Error('Simulated failure after SMTP accepted the message');
+    }
+    return transaction(callback);
+  };
+  let accepted = 0;
+  const deliver = () => sendOrderConfirmationEmail(id, null, { db: database, transporter: {
+    sendMail: async () => { failReceipt = true; return { messageId: String(++accepted) }; },
+  } });
+  await deliver();
+  await deliver();
+  assert.equal(accepted, 1);
+  assert.equal(database.read('orders', id).emailDelivery.status, 'sending');
+});
+
+
+test('only explicitly confirmed admin recovery resumes a captured inventory conflict', async () => {
+  const id = 'order_stock';
+  const database = fakeDatabase();
+  database.seed('pendingOrders', id, pendingOrder(id));
+  database.seed('products', 'tee', { sizes: { M: 0 } });
+  const options = { database, paymentGateway: webhookGateway(), sendConfirmation: async () => ({ status: 'sent' }) };
+  await assert.rejects(recoverRazorpayOrder(id, 'admin', options), { code: 'captured-inventory-conflict' });
+  database.seed('products', 'tee', { sizes: { M: 1 } });
+  assert.equal((await recoverRazorpayOrder(id, 'scheduled', options)).outcome, 'manual_review');
+  await assert.rejects(recoverRazorpayOrder(id, 'admin', options), { code: 'captured-inventory-conflict' });
+  const result = await recoverRazorpayOrder(id, 'admin', { ...options, resolveInventory: true });
+  assert.equal(result.created, true);
+  assert.equal(database.read('products', 'tee').sizes.M, 0);
+});
+
+test('email worker drains a committed queued order and admin resend claims a failed delivery once', async () => {
+  const database = fakeDatabase();
+  const id = 'order_queue';
+  const order = { ...pendingOrder(id), status: 'paid', payment: { gateway: 'razorpay' }, emailDelivery: { status: 'queued' } };
+  database.seed('orders', id, { ...order, emailDelivery: { status: 'queued', nextAttemptAt: '2000-01-01' } });
+  let sends = 0;
+  const transporter = { sendMail: async () => ({ messageId: String(++sends) }) };
+  database.seed('orders', 'order_legacy_mail', { ...order, emailDelivery: { status: 'failed', reason: 'smtp_not_configured' } });
+  await reconcileRazorpayOrders(database, { transporter });
+  assert.equal(database.read('orders', id).emailDelivery.status, 'sent');
+  assert.equal(database.read('orders', 'order_legacy_mail').emailDelivery.status, 'sent');
+  database.seed('orders', id, { ...order, emailDelivery: { status: 'failed', reason: 'smtp_delivery_failed' } });
+  const retry = () => sendOrderConfirmationEmail(id, order, { db: database, transporter, manual: true });
+  await Promise.all([retry(), retry()]);
+  assert.equal(sends, 3);
+  assert.equal(database.read('orders', id).emailDelivery.status, 'sent');
+});
+
+
+test('both admin recovery actions require a Firebase bearer token at the HTTP boundary', async () => {
+  const server = app.listen(0, '127.0.0.1');
+  try {
+    await require('node:events').once(server, 'listening');
+    for (const action of ['recover', 'resend-email']) {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/api/admin/orders/order_fixture/${action}`, { method: 'POST' });
+      assert.equal(response.status, 401);
+    }
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+
+test('scheduled verification retries a timeout once and preserves an unverifiable checkout', async () => {
+  const id = 'order_offline';
+  const database = fakeDatabase();
+  const checkout = pendingOrder(id);
+  database.seed('pendingOrders', id, checkout);
+  let calls = 0;
+  await reconcileRazorpayOrders(database, { paymentGateway: {
+    async verifyWebhookPayment() {
+      calls++;
+      throw Object.assign(new Error('fixture timeout'), { name: 'TimeoutError' });
+    },
+  } });
+  assert.equal(calls, 2);
+  assert.deepEqual(database.read('pendingOrders', id), checkout);
   assert.equal(database.count('orders'), 0);
 });

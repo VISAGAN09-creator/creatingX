@@ -37,12 +37,12 @@ function verifyWebhookSignature(rawBody, signature) {
 async function razorpayRequest(path, options = {}) {
   if (!credentialsConfigured()) throw new Error('Razorpay credentials are not configured on the server.');
   const response = await fetch(`${RAZORPAY_API_URL}${path}`, {
+    ...(options.method ? {} : { signal: AbortSignal.timeout(6000) }),
     ...options,
     headers: { Accept: 'application/json', Authorization: authorizationHeader(), ...options.headers },
   });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data?.error?.description || `Razorpay request failed (HTTP ${response.status}).`);
-  return data;
+  if (!response.ok) throw Object.assign(new Error(`Razorpay request failed (HTTP ${response.status}).`), { retryable: response.status === 429 || response.status >= 500 });
+  return response.json();
 }
 
 async function createOrder({ amount, currency = 'INR', receipt, items }) {
@@ -81,8 +81,8 @@ async function verifyPayment({ orderId, paymentData, orderDetails }) {
   }
   const payment = await razorpayRequest(`/payments/${encodeURIComponent(paymentId)}`);
   const expectedAmount = Math.round(Number(orderDetails?.totalAmount) * 100);
-  const verified = payment.order_id === orderId && payment.status === 'captured'
-    && payment.currency === 'INR' && Number.isSafeInteger(expectedAmount) && expectedAmount > 0 && payment.amount === expectedAmount;
+  const verified = payment.id === paymentId && payment.order_id === orderId && payment.status === 'captured'
+    && payment.currency === 'INR' && !payment.amount_refunded && !payment.refund_status && Number.isSafeInteger(expectedAmount) && expectedAmount > 0 && payment.amount === expectedAmount;
   return {
     verified,
     gatewayPaymentId: payment.id || paymentId,
@@ -94,12 +94,25 @@ async function verifyPayment({ orderId, paymentData, orderDetails }) {
 }
 
 async function verifyWebhookPayment({ orderId, paymentId }) {
-  if (!orderId || !paymentId) return { verified: false, paymentStatus: 'invalid_webhook' };
-  const payment = await razorpayRequest(`/payments/${encodeURIComponent(paymentId)}`);
+  let payment;
+  if (paymentId) {
+    payment = await razorpayRequest(`/payments/${encodeURIComponent(paymentId)}`);
+  } else {
+    const attempts = await razorpayRequest(`/orders/${encodeURIComponent(orderId)}/payments`);
+    if (!Array.isArray(attempts.items)) throw new Error('Razorpay returned an incomplete payment list.');
+    const captured = attempts.items.filter(item => item.status === 'captured');
+    if (captured.length !== 1) {
+      const allFailed = attempts.items.length > 0 && attempts.items.every(item => item.status === 'failed');
+      return { verified: false, paymentStatus: captured.length ? 'multiple_captures' : allFailed ? 'failed' : 'capture_unconfirmed' };
+    }
+    payment = captured[0];
+  }
   return {
-    verified: payment.order_id === orderId && payment.status === 'captured' && payment.currency === 'INR',
-    gatewayPaymentId: payment.id || paymentId,
-    gatewayOrderId: payment.order_id || orderId,
+    verified: Boolean(payment.id) && (!paymentId || payment.id === paymentId)
+      && payment.order_id === orderId && payment.status === 'captured' && payment.currency === 'INR'
+      && !payment.amount_refunded && !payment.refund_status && Number.isSafeInteger(payment.amount) && payment.amount > 0,
+    gatewayPaymentId: payment.id,
+    gatewayOrderId: payment.order_id,
     orderAmount: Number(payment.amount) / 100,
     orderCurrency: payment.currency,
     paymentStatus: payment.status || 'unknown',

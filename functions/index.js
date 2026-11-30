@@ -9,7 +9,7 @@
 // ============================================================================
 
 const functions = require('firebase-functions');
-const { app } = require('./server.cjs');
+const { app, reconcileRazorpayOrders } = require('./server.cjs');
 
 exports.api = functions
   .runWith({
@@ -23,3 +23,12 @@ exports.api = functions
     ],
   })
   .https.onRequest(app);
+
+exports.reconcileRazorpayOrders = functions
+  .runWith({
+    maxInstances: 1,
+    timeoutSeconds: 300,
+    secrets: ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'GMAIL_USER', 'GMAIL_APP_PASSWORD'],
+  })
+  .pubsub.schedule('every 15 minutes')
+  .onRun(() => reconcileRazorpayOrders());

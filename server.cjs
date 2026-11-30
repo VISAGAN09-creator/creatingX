@@ -569,6 +569,7 @@ function adminOrderResponse(orderId, order) {
   return {
     orderId,
     orderType: order.orderType || 'online',
+    canResendEmail: canResendEmail(order),
     customer: order.customer || {},
     shipping: order.shipping || {},
     items: Array.isArray(order.items) ? order.items : [],
@@ -615,6 +616,7 @@ function pendingAdminOrderResponse(orderId, order) {
     fulfillmentStatus: 'production',
     createdAt: timestampToIso(order.createdAt),
     isPending: true,
+    inventoryConflict: order.status === 'captured_inventory_conflict',
   };
 }
 
@@ -651,7 +653,7 @@ function inventoryGroups(items) {
   return [...groups.values()];
 }
 
-async function createPaidOrderWithFulfillment(orderId, orderData, inventoryItems = [], database = db) {
+async function createPaidOrderWithFulfillment(orderId, orderData, inventoryItems = [], database = db, checkout = null) {
   const orderRef = database.collection('orders').doc(orderId);
   const now = new Date().toISOString();
   const completedOrder = {
@@ -668,6 +670,10 @@ async function createPaidOrderWithFulfillment(orderId, orderData, inventoryItems
 
     if (orderData.payment?.gateway === 'razorpay' && (await transaction.get(database.collection('deletedPaymentOrders').doc(orderId))).exists) {
       throw checkoutValidationError(409, 'This payment order has been archived.');
+    }
+    const pendingRef = checkout && database.collection('pendingOrders').doc(orderId);
+    if (checkout && !require('node:util').isDeepStrictEqual((await transaction.get(pendingRef)).data(), checkout)) {
+      throw checkoutValidationError(409, 'Checkout changed during recovery. Verify again.');
     }
     const groups = inventoryGroups(inventoryItems);
     const stockDocuments = await Promise.all(groups.map(async (group) => ({
@@ -716,6 +722,7 @@ async function createPaidOrderWithFulfillment(orderId, orderData, inventoryItems
     }
 
     transaction.create(orderRef, completedOrder);
+    if (checkout) transaction.delete(pendingRef);
     transaction.set(fulfillmentOrderRef('production', orderId, database), completedOrder);
     return { created: true, order: completedOrder };
   });
@@ -1861,7 +1868,7 @@ function escapeHtml(str) {
 
 const ORDER_EMAIL_STATUS_FIELD = 'emailDelivery';
 let gmailTransporter = null;
-const SAFE_EMAIL_RETRY_REASONS = new Set(['smtp_not_configured']);
+const SAFE_EMAIL_RETRY_REASONS = new Set(['smtp_not_configured', 'smtp_configuration_missing', 'smtp_rejected']);
 
 function validEmail(value) {
   return typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
@@ -1944,6 +1951,13 @@ async function resolveWebsiteLogoUrl(database = db) {
   }
 }
 
+function canResendEmail(order) {
+  const delivery = order.emailDelivery;
+  return order.payment?.gateway === 'razorpay' && order.status === 'paid'
+    && (delivery?.status === 'failed' || (delivery?.status === 'sending'
+      && Date.parse(delivery.updatedAt) < Date.now() - 15 * 60000));
+}
+
 async function sendOrderConfirmationEmail(orderId, _order, dependencies = {}) {
   const database = dependencies.db || db;
   if (!database) return { status: 'unavailable' };
@@ -1957,36 +1971,53 @@ async function sendOrderConfirmationEmail(orderId, _order, dependencies = {}) {
     const persistedOrder = snapshot.data() || {};
     const existing = persistedOrder[ORDER_EMAIL_STATUS_FIELD];
     const safelyRetryable = existing?.status === 'failed'
-      && SAFE_EMAIL_RETRY_REASONS.has(existing?.reason);
-    if (existing?.status === 'sent' || existing?.status === 'sending' || existing?.status === 'skipped' || (existing?.status === 'failed' && !safelyRetryable)) return { claimed: false };
+      && (existing.attempts || 0) < 5 && SAFE_EMAIL_RETRY_REASONS.has(existing.reason);
+    const automatic = (existing?.status === 'queued' || safelyRetryable) && !(existing.nextAttemptAt > now);
+    const eligible = dependencies.manual ? canResendEmail(persistedOrder) : automatic;
+    if (!eligible) return { claimed: false, status: existing?.status || 'unknown' };
     const recipient = persistedOrder?.customer?.email;
     if (!validEmail(recipient)) {
       transaction.update(orderRef, { [ORDER_EMAIL_STATUS_FIELD]: { status: 'skipped', updatedAt: now, reason: 'missing_or_invalid_recipient' } });
       return { claimed: false };
     }
-    transaction.update(orderRef, { [ORDER_EMAIL_STATUS_FIELD]: { status: 'sending', attemptId, updatedAt: now } });
-    return { claimed: true, order: persistedOrder, recipient };
+    const attempts = (existing?.attempts || 0) + 1;
+    transaction.update(orderRef, { [ORDER_EMAIL_STATUS_FIELD]: { status: 'sending', attemptId, attempts, updatedAt: now } });
+    return { claimed: true, order: persistedOrder, recipient, attempts };
   });
 
-  if (!claim.claimed) return { status: 'skipped' };
+  if (!claim.claimed) return { status: claim.status || 'skipped' };
+  const finish = delivery => database.runTransaction(async transaction => {
+    const current = (await transaction.get(orderRef)).data()?.[ORDER_EMAIL_STATUS_FIELD];
+    if (current?.status === 'sending' && current.attemptId === attemptId) {
+      transaction.update(orderRef, { [ORDER_EMAIL_STATUS_FIELD]: { ...delivery, attemptId, attempts: claim.attempts } });
+    }
+  });
+  let accepted = false;
   try {
     let transporter = dependencies.transporter;
     if (!transporter && (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD)) throw new Error('smtp_not_configured');
     if (!transporter && !gmailTransporter) {
       const nodemailer = require('nodemailer');
-      gmailTransporter = nodemailer.createTransport({ service: 'gmail', auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD } });
+      gmailTransporter = nodemailer.createTransport({ service: 'gmail', connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 10000, auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD } });
     }
     transporter = transporter || gmailTransporter;
     const logoUrl = await resolveWebsiteLogoUrl(database);
     const message = orderConfirmationMessage(orderId, claim.order, logoUrl);
     const result = await transporter.sendMail({ from: process.env.GMAIL_USER || 'VARATAAA', to: claim.recipient, ...message });
-    await orderRef.update({ [ORDER_EMAIL_STATUS_FIELD]: { status: 'sent', attemptId, sentAt: new Date().toISOString(), messageId: result.messageId || null } });
+    accepted = true;
+    await finish({ status: 'sent', sentAt: new Date().toISOString(), messageId: result.messageId || null });
     return { status: 'sent' };
   } catch (error) {
-    const reason = error.message === 'smtp_not_configured' ? 'smtp_not_configured' : 'smtp_delivery_failed';
-    const providerCategory = reason === 'smtp_not_configured' ? 'not_configured' : smtpErrorCategory(error);
+    if (accepted) return { status: 'sending' }; // Gmail accepted it. Retain the durable claim if recording success failed.
+    const rejected = Number(error.responseCode) >= 400 && Number(error.responseCode) < 500;
+    const safe = error.message === 'smtp_not_configured' || rejected || ['EDNS', 'ECONNREFUSED'].includes(error.code)
+      || ['Connection timeout', 'Greeting never received'].includes(error.message);
+    const retry = safe && claim.attempts < 5;
+    const reason = error.message === 'smtp_not_configured' ? 'smtp_configuration_missing' : safe ? 'smtp_rejected' : 'smtp_delivery_failed';
+    const nextAttemptAt = new Date(Date.now() + 5 ** Math.min(4, claim.attempts) * 60000).toISOString();
+    const providerCategory = reason === 'smtp_configuration_missing' ? 'not_configured' : smtpErrorCategory(error);
     console.warn(`[Email] Order confirmation delivery failed for ${orderId}: ${reason} (${providerCategory})`);
-    try { await orderRef.update({ [ORDER_EMAIL_STATUS_FIELD]: { status: 'failed', attemptId, updatedAt: new Date().toISOString(), reason, providerCategory } }); } catch (_) { /* order payment remains successful */ }
+    try { await finish({ status: 'failed', ...(retry ? { nextAttemptAt } : {}), updatedAt: new Date().toISOString(), reason, providerCategory }); } catch (_) { /* order payment remains successful */ }
     return { status: 'failed' };
   }
 }
@@ -2053,16 +2084,34 @@ async function createRazorpayPaidOrder(orderId, verification, source, dependenci
   const finalize = dependencies.finalize || createPaidOrderWithFulfillment;
   const sendConfirmation = dependencies.sendConfirmation || sendOrderConfirmationEmail;
   const paidOrderRef = database.collection('orders').doc(orderId);
-  const existing = await paidOrderRef.get();
+  if (!verification.verified || verification.paymentStatus !== 'captured' || verification.gatewayOrderId !== orderId
+    || verification.orderCurrency !== 'INR' || !(verification.orderAmount > 0)) throw checkoutValidationError(409, 'Capture unverified.');
+  const pendingRef = database.collection('pendingOrders').doc(orderId);
+  const [existing, pendingSnap] = await database.runTransaction(tx => Promise.all([tx.get(paidOrderRef), tx.get(pendingRef)]));
   if (existing.exists) {
     const recorded = existing.data();
     assertRecordedRazorpayPayment(orderId, recorded, verification.gatewayPaymentId);
-    await sendConfirmation(orderId, recorded, { db: database });
-    return { created: false, order: recorded };
+    await database.runTransaction(async transaction => {
+      const current = (await transaction.get(paidOrderRef)).data();
+      assertRecordedRazorpayPayment(orderId, current, verification.gatewayPaymentId);
+      const amount = monetaryPaise(verification.orderAmount);
+      if (current.status !== 'paid' || monetaryPaise(current.pricing?.total) !== amount) {
+        throw checkoutValidationError(409, 'Recorded paid order amount or status needs investigation.');
+      }
+      const pending = (await transaction.get(pendingRef)).data();
+      if (!pending) return;
+      if (current.inventoryProcessed !== true || !isFulfillmentStatus(current.fulfillmentStatus)) throw checkoutValidationError(409, 'Fulfillment needs investigation.');
+      const mirror = (await transaction.get(fulfillmentOrderRef(current.fulfillmentStatus, orderId, database))).data();
+      assertRecordedRazorpayPayment(orderId, mirror, verification.gatewayPaymentId);
+      if (mirror.inventoryProcessed !== true || pending.razorpayOrderId !== orderId || monetaryPaise(pending.totalAmount) !== amount
+        || mirror.status !== 'paid' || mirror.fulfillmentStatus !== current.fulfillmentStatus
+        || monetaryPaise(mirror.pricing?.total) !== amount) throw checkoutValidationError(409, 'Pending checkout or fulfillment record needs investigation.');
+      transaction.delete(pendingRef);
+    });
+    const email = await sendConfirmation(orderId, recorded, { db: database }).catch(() => ({ status: 'unavailable' }));
+    return { created: false, order: recorded, email: email?.status };
   }
 
-  const pendingRef = database.collection('pendingOrders').doc(orderId);
-  const pendingSnap = await pendingRef.get();
   const pending = pendingSnap.exists ? pendingSnap.data() : null;
   if (!pending || pending.razorpayOrderId !== orderId) {
     const error = new Error('Payment order context is missing. Please contact support with your order ID.');
@@ -2070,29 +2119,45 @@ async function createRazorpayPaidOrder(orderId, verification, source, dependenci
     throw error;
   }
 
-  const items = Array.isArray(pending.items) ? pending.items : [];
+  const shipping = pending.shipping || {};
+  const checkout = validateCheckoutDetails(pending.customer, {
+    ...shipping,
+    // Older checkouts store the full street address in one field.
+    doorNo: shipping.doorNo || shipping.address,
+    addressLine1: shipping.addressLine1 || shipping.address,
+  });
+  if (!checkout.valid || !Array.isArray(pending.items) || !pending.items.length
+    || !pending.items.every(item => item?.name && Number.isFinite(item.price) && item.price >= 0
+      && Number.isSafeInteger(item.quantity) && item.quantity > 0)) {
+    throw checkoutValidationError(409, 'Stored checkout details need investigation.');
+  }
+  const items = pending.items;
   const subtotal = roundCurrency(items.reduce((total, item) => total + Number(item.price) * Number(item.quantity), 0));
-  const tax = Number.isFinite(Number(pending.taxAmount)) ? Number(pending.taxAmount) : 0;
-  const shippingAmount = Number(pending.shippingAmount) || 0;
-  const expectedTotal = Number.isFinite(Number(pending.totalAmount))
-    ? Number(pending.totalAmount)
-    : roundCurrency(subtotal + tax + shippingAmount);
-  const amount = Number(verification.orderAmount);
-  if (verification.gatewayOrderId !== orderId || verification.orderCurrency !== 'INR'
-    || !Number.isFinite(amount) || Math.round(amount * 100) !== Math.round(expectedTotal * 100)) {
+  const tax = pending.taxAmount ?? 0;
+  const shippingAmount = pending.shippingAmount ?? 0;
+  const expectedTotal = pending.totalAmount;
+  const amount = verification.orderAmount;
+  if (!(expectedTotal > 0) || ![tax, shippingAmount, expectedTotal].every(value => Number.isFinite(value) && value >= 0)
+    || monetaryPaise(subtotal + tax + shippingAmount) !== monetaryPaise(expectedTotal)
+    || monetaryPaise(amount) !== monetaryPaise(expectedTotal)) {
+    await database.runTransaction(async tx => {
+      if ((await tx.get(pendingRef)).exists) tx.update(pendingRef, { recoveryIssue: 'amount_mismatch' });
+    });
     throw new Error('Razorpay amount does not match the server-calculated order total.');
   }
 
   // A captured payment that could not allocate stock needs an explicit human
   // decision. A repeated callback or webhook must not silently create an order
   // after a refund or other manual reconciliation has begun.
-  if (pending.status === 'captured_inventory_conflict') {
-    await recordCapturedInventoryConflict(database, pendingRef, verification, source, pending.paymentException?.reason || 'inventory-insufficient');
+  if (pending.status === 'captured_inventory_conflict' && !(source === 'admin' && dependencies.resolveInventory === true
+    && (pending.capturedPaymentIds?.length || 1) === 1 && pending.paymentException?.razorpayPaymentId === verification.gatewayPaymentId)) {
+    if (!pending.capturedPaymentIds?.includes(verification.gatewayPaymentId)) {
+      await recordCapturedInventoryConflict(database, pendingRef, verification, source, pending.paymentException?.reason || 'inventory-insufficient');
+    }
     throw capturedInventoryConflictError();
   }
 
-  const customer = pending.customer || {};
-  const shipping = pending.shipping || {};
+  const customer = pending.customer;
   const order = {
     ...(typeof pending.customerUid === 'string' ? { customerUid: pending.customerUid } : {}),
     customer: {
@@ -2121,26 +2186,125 @@ async function createRazorpayPaidOrder(orderId, verification, source, dependenci
       paymentStatus: verification.paymentStatus,
     },
     status: 'paid',
-    createdAt: new Date().toISOString(),
-    ...(source === 'webhook' ? { source } : {}),
+    createdAt: pending.createdAt || pendingSnap.createTime?.toDate().toISOString() || new Date().toISOString(),
+    inventoryProcessed: true,
+    emailDelivery: { status: 'queued', nextAttemptAt: new Date().toISOString() },
+    source,
   };
   let result;
   try {
-    result = await finalize(orderId, order, items, database);
+    result = await finalize(orderId, order, items, database, pending);
   } catch (error) {
     if (error.code !== 'inventory-insufficient' && error.code !== 'inventory-invalid-order') throw error;
     await recordCapturedInventoryConflict(database, pendingRef, verification, source, error.code);
     throw capturedInventoryConflictError();
   }
   assertRecordedRazorpayPayment(orderId, result.order, verification.gatewayPaymentId);
-  if (result.created) {
-    try { await pendingRef.delete(); } catch (_) { /* paid order remains authoritative */ }
+  const email = await sendConfirmation(orderId, result.order, { db: database }).catch(() => ({ status: 'unavailable' }));
+  return { ...result, email: email?.status };
+}
+
+async function recoverRazorpayOrder(orderId, source, options = {}) {
+  const database = options.database || db;
+  const paymentGateway = options.paymentGateway || gateway;
+  if (!database) throw checkoutValidationError(503, 'Recovery database unavailable.');
+  if (!options.paymentId) {
+    const pending = (await database.collection('pendingOrders').doc(orderId).get()).data();
+    if (!pending && source === 'scheduled') return { outcome: 'gone' };
+    if (pending && pending.razorpayOrderId !== orderId) throw checkoutValidationError(409, 'Checkout has no matching Razorpay order ID.');
+    if (source === 'scheduled') {
+      if (pending?.status === 'captured_inventory_conflict') return { outcome: 'manual_review' };
+      const existing = (await database.collection('orders').doc(orderId).get()).data();
+      if (existing && existing.inventoryProcessed !== true) return { outcome: 'manual_review' };
+    }
   }
-  // The helper's claim is the sole duplicate-email guard. Calling it for an
-  // idempotent paid-order result lets a fixed missing-configuration failure
-  // retry safely, while ambiguous SMTP failures remain protected.
-  await sendConfirmation(orderId, result.order, { db: database });
-  return result;
+  let verification;
+  try {
+    verification = await paymentGateway.verifyWebhookPayment({ orderId, paymentId: options.paymentId });
+  } catch (error) {
+    const temporary = error.retryable || ['TimeoutError', 'TypeError', 'AbortError'].includes(error.name);
+    if (source !== 'scheduled' || !temporary) throw error;
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    verification = await paymentGateway.verifyWebhookPayment({ orderId, paymentId: options.paymentId });
+  }
+  if (!verification.verified) return { outcome: 'unconfirmed', paymentStatus: verification.paymentStatus };
+  const finalize = options.finalize || createRazorpayPaidOrder;
+  let result;
+  try {
+    result = await finalize(orderId, verification, source, { ...options, database });
+  } catch (error) {
+    error.captureVerified = true;
+    throw error;
+  }
+  return { outcome: result.created ? 'created' : 'already_paid', inventoryProcessed: result.order?.inventoryProcessed === true, email: result.email || 'unavailable', created: result.created };
+}
+
+app.post('/api/admin/orders/:orderId/recover', async (req, res) => {
+  const { orderId } = req.params;
+  if (!/^order_[a-zA-Z0-9_-]{1,120}$/.test(orderId)) return res.status(400).json({ message: 'A Razorpay order ID is required.' });
+  try {
+    const result = await recoverRazorpayOrder(orderId, 'admin', { resolveInventory: req.body?.resolveInventory === true });
+    const message = result.outcome === 'unconfirmed'
+      ? `Capture unconfirmed (${result.paymentStatus}). No order, inventory or email action taken.`
+      : `Capture confirmed. Order ${result.created ? 'created' : 'already existed'}. Inventory ${result.inventoryProcessed ? 'processed' : 'unconfirmed on historical order'}. Confirmation email: ${result.email}.`;
+    return res.json({ ...result, message });
+  } catch (error) {
+    const conflict = error.code === 'captured-inventory-conflict';
+    return res.status(error.statusCode || 503).json({ captureVerified: error.captureVerified === true, message: conflict
+      ? 'Capture confirmed. Inventory needs review. No order created or email sent. Correct stock before retrying, or confirm a refund separately in Razorpay.'
+      : error.captureVerified ? `Capture confirmed. Finalization needs verification. ${error.message}` : `Verification incomplete. ${error.message}` });
+  }
+});
+
+app.post('/api/admin/orders/:orderId/resend-email', async (req, res) => {
+  if (!/^order_[a-zA-Z0-9_-]{1,120}$/.test(req.params.orderId)) return res.status(400).json({ message: 'A Razorpay order ID is required.' });
+  try {
+    const result = await sendOrderConfirmationEmail(req.params.orderId, null, { manual: true });
+    return res.json({ message: `Confirmation email: ${result.status}.` });
+  } catch {
+    return res.status(503).json({ message: 'Unable to confirm email delivery. Check Gmail before retrying.' });
+  }
+});
+
+async function reconcileRazorpayOrders(database = db, options = {}) {
+  const job = database.collection('_config').doc('paymentRecovery');
+  const owner = crypto.randomUUID();
+  const state = await database.runTransaction(async tx => {
+    const previous = (await tx.get(job)).data() || {};
+    if (previous.leaseUntil > Date.now()) return null;
+    tx.set(job, { owner, leaseUntil: Date.now() + 6 * 60000 }, { merge: true });
+    return previous;
+  });
+  if (!state) return;
+  const deadline = Date.now() + 180000;
+  let cursor = state.cursor || '';
+  try {
+    let query = database.collection('pendingOrders').orderBy(admin.firestore.FieldPath.documentId());
+    if (cursor) query = query.startAfter(cursor);
+    const page = await query.limit(10).get();
+    for (const document of page.docs) {
+      if (Date.now() > deadline) break;
+      cursor = document.id;
+      if (document.data().razorpayOrderId !== document.id) continue;
+      try {
+        await recoverRazorpayOrder(document.id, 'scheduled', { ...options, database });
+      } catch (error) {
+        console.warn('[Payment recovery] Checkout retained for retry or investigation.', error.code || 'verification_failed');
+      }
+    }
+    if (page.size < 10 && (!page.size || cursor === page.docs.at(-1).id)) cursor = '';
+    const due = await database.collection('orders').where('emailDelivery.nextAttemptAt', '<=', new Date().toISOString()).limit(5).get();
+    // Earlier releases recorded missing SMTP configuration without a retry timestamp.
+    const legacy = await database.collection('orders').where('emailDelivery.reason', '==', 'smtp_not_configured').limit(1).get();
+    for (const doc of [...due.docs, ...legacy.docs]) {
+      if (Date.now() > deadline + 60000) break;
+      await sendOrderConfirmationEmail(doc.id, null, { db: database, transporter: options.transporter });
+    }
+  } finally {
+    await database.runTransaction(async tx => {
+      if ((await tx.get(job)).data()?.owner === owner) tx.set(job, { cursor, leaseUntil: 0, owner: null });
+    });
+  }
 }
 
 async function claimRazorpayEvent(database, eventId, eventType, orderId) {
@@ -2162,7 +2326,6 @@ async function claimRazorpayEvent(database, eventId, eventType, orderId) {
 async function handleRazorpayWebhookRequest(req, res, dependencies = {}) {
   const database = dependencies.database || db;
   const paymentGateway = dependencies.paymentGateway || gateway;
-  const finalize = dependencies.finalize || createRazorpayPaidOrder;
   const signedBytes = req.rawBody ?? req.body;
   if (!paymentGateway.verifyWebhookSignature(signedBytes, req.get('x-razorpay-signature'))) {
     return res.status(401).json({ success: false, message: 'Invalid webhook signature.' });
@@ -2183,37 +2346,22 @@ async function handleRazorpayWebhookRequest(req, res, dependencies = {}) {
   try {
     const claim = await claimRazorpayEvent(database, eventId, eventType, orderId);
     if (claim.duplicate) return res.status(200).json({ success: true, message: 'Already processed.' });
-    if (eventType === 'payment.failed') {
-      const failureOutcome = await database.runTransaction(async (transaction) => {
-        const paidOrder = await transaction.get(database.collection('orders').doc(orderId));
-        const pendingRef = database.collection('pendingOrders').doc(orderId);
-        const pending = await transaction.get(pendingRef);
-        if (paidOrder.exists || pending.data()?.paymentStatus === 'captured') return 'ignored_after_capture';
-        if (!pending.exists) return 'missing_context';
-        transaction.set(pendingRef, {
-          status: 'payment_failed', paymentStatus: 'failed', updatedAt: new Date().toISOString(),
-        }, { merge: true });
-        return 'failed';
-      });
-      await claim.ref.set({ status: 'processed', outcome: failureOutcome, processedAt: new Date().toISOString() }, { merge: true });
-      return res.status(200).json({ success: true, message: failureOutcome === 'failed' ? 'Payment failure recorded.' : 'Payment failure acknowledged.' });
-    }
-    if (eventType !== 'payment.captured' || !payment?.id) {
+    if (eventType === 'payment.captured' && !payment?.id) return res.status(400).json({ success: false, message: 'Missing payment ID.' });
+    if (eventType !== 'payment.captured') {
       await claim.ref.set({ status: 'processed', outcome: 'ignored', processedAt: new Date().toISOString() }, { merge: true });
       return res.status(200).json({ success: true, message: 'Event ignored.' });
     }
-    const verification = await paymentGateway.verifyWebhookPayment({ orderId, paymentId: payment.id });
-    if (!verification.verified) {
-      await claim.ref.set({ status: 'pending_confirmation', updatedAt: new Date().toISOString() }, { merge: true });
-      return res.status(503).json({ success: false, message: 'Payment is not captured yet.' });
-    }
     let result;
     try {
-      result = await finalize(orderId, verification, 'webhook');
+      result = await recoverRazorpayOrder(orderId, 'webhook', { ...dependencies, database, paymentGateway, paymentId: payment.id });
     } catch (error) {
       if (error.code !== 'captured-inventory-conflict') throw error;
       await claim.ref.set({ status: 'processed', outcome: 'manual_review', processedAt: new Date().toISOString() }, { merge: true });
       return res.status(200).json({ success: true, message: 'Captured payment recorded for manual review.' });
+    }
+    if (result.outcome === 'unconfirmed') {
+      await claim.ref.set({ status: 'pending_confirmation', updatedAt: new Date().toISOString() }, { merge: true });
+      return res.status(503).json({ success: false, message: 'Payment is not captured yet.' });
     }
     await claim.ref.set({ status: 'processed', outcome: result.created ? 'created' : 'already_paid', processedAt: new Date().toISOString() }, { merge: true });
     return res.status(200).json({ success: true, message: result.created ? 'Order processed.' : 'Already processed.' });
@@ -2260,11 +2408,6 @@ async function verifyRazorpayPaymentRequest(req, res, dependencies = {}) {
     }
     const verification = await paymentGateway.verifyPayment({ orderId, paymentData: payment, orderDetails: pending.data() });
     if (!verification.verified) {
-      await database.runTransaction(async (transaction) => {
-        const current = await transaction.get(pending.ref);
-        if (!current.exists || current.data()?.paymentStatus === 'captured') return;
-        transaction.set(pending.ref, { paymentStatus: verification.paymentStatus || 'pending', updatedAt: new Date().toISOString() }, { merge: true });
-      });
       return res.status(200).json({
         success: false,
         paymentStatus: verification.paymentStatus || 'pending',
@@ -2352,4 +2495,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createPaymentOrderRequest, resolveCheckoutItems, app, calculateCheckoutPricing, validateCheckoutDetails, pendingOrderItem, paidOrderItem, parseNewProductSizes, coupleStockAdapters, createPaidOrderWithFulfillment, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest, claimRazorpayEvent, selectCollectionAddition, pendingAdminOrderResponse, isAdminOrderFilter };
+module.exports = { reconcileRazorpayOrders, recoverRazorpayOrder, sendOrderConfirmationEmail, createPaymentOrderRequest, resolveCheckoutItems, app, calculateCheckoutPricing, validateCheckoutDetails, pendingOrderItem, paidOrderItem, parseNewProductSizes, coupleStockAdapters, createPaidOrderWithFulfillment, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest, claimRazorpayEvent, selectCollectionAddition, pendingAdminOrderResponse, isAdminOrderFilter };
