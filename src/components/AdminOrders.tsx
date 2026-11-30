@@ -1,10 +1,10 @@
 import { ChevronDown, ChevronUp, Download, LoaderCircle, LogOut, Pencil, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type AdminOrder,
   type AdminOrderFilter,
   type FulfillmentStatus,
-  fetchAdminOrders,
+  fetchOrdersPage, AdminRateLimitError,
   deleteAdminOrder,
   recoverAdminOrder,
   saveFulfillmentStatuses,
@@ -83,24 +83,60 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
   const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
 
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [retryAt, setRetryAt] = useState(0);
+  const [clock, setClock] = useState(Date.now);
+  const [loadedFilter, setLoadedFilter] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
+  const wait = Math.max(0, Math.ceil((retryAt - clock) / 1000));
+  const blockedUntil = useRef(0);
+  useEffect(() => {
+    if (!wait) return;
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [wait]);
+
   useEffect(() => {
     const controller = new AbortController();
+    if (blockedUntil.current > Date.now()) return;
     setLoading(true);
+    setLoadFailed(false);
     setError(null);
-
-    fetchAdminOrders(filter, controller.signal)
-      .then((nextOrders) => setOrders(nextOrders))
-      .catch((requestError: unknown) => {
+    const timer = setTimeout(async () => {
+      try {
+        const page = await fetchOrdersPage(filter, cursor, controller.signal);
         if (controller.signal.aborted) return;
-        setOrders([]);
-        setError(requestError instanceof Error ? requestError.message : 'Unable to load orders.');
-      })
-      .finally(() => {
+        setOrders(previous => (cursor ? [...previous, ...page.orders] : page.orders)
+          .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')));
+        setLoadedFilter(filter);
+        setNextCursor(page.nextCursor);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof AdminRateLimitError) {
+          blockedUntil.current = error.retryAt;
+          setRetryAt(error.retryAt);
+          setClock(Date.now());
+        }
+        setLoadFailed(true);
+        setError(error instanceof Error ? error.message : 'Unable to load orders.');
+      } finally {
         if (!controller.signal.aborted) setLoading(false);
-      });
+      }
+    }, 150);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [filter, refreshKey, cursor]);
 
-    return () => controller.abort();
-  }, [filter, refreshKey]);
+  useEffect(() => {
+    if (loading || wait || loadFailed || !nextCursor || loadedFilter !== filter || (!search.trim() && orders.length > 0)) return;
+    const timer = setTimeout(() => setCursor(nextCursor), 400);
+    return () => clearTimeout(timer);
+  }, [search, nextCursor, filter, loadedFilter, loading, loadFailed, wait, orders.length]);
+
+  function refreshOrders() {
+    setCursor(null);
+    setRefreshKey(key => key + 1);
+  }
 
   const pendingCount = Object.keys(pending).length;
   const visiblePendingCount = useMemo(
@@ -109,11 +145,12 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
   );
   const filteredOrders = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
+    if (loadedFilter !== filter) return [];
     if (!query) return orders;
     return orders.filter((order) => [order.orderId, customerName(order), order.customer.email, order.customer.phone]
       .filter(Boolean)
       .some((value) => String(value).toLocaleLowerCase().includes(query)));
-  }, [orders, search]);
+  }, [orders, search, loadedFilter, filter]);
 
   const setPendingStatus = useCallback((order: AdminOrder, nextStatus: FulfillmentStatus) => {
     setPending((current) => {
@@ -147,7 +184,7 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
       }
       if (result.successful.length > 0) {
         setNotice(`${result.successful.length} fulfillment status update${result.successful.length === 1 ? '' : 's'} saved.`);
-        setRefreshKey((key) => key + 1);
+        refreshOrders();
       }
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : 'Unable to save fulfillment statuses.');
@@ -162,9 +199,18 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
     setError(null);
     setNotice(null);
     try {
-      // The authorized endpoint has no pagination and returns every order
-      // matching the active fulfillment status, not just visible table rows.
-      const exportRows = await fetchAdminOrders(filter);
+      // Reuse a complete list; partial pages need the full filtered export.
+      const reuse = loadedFilter === filter && !loadFailed;
+      const exportRows = reuse ? [...orders] : [];
+      let after = reuse ? nextCursor : null;
+      if (!reuse || after) {
+        do {
+          const page = await fetchOrdersPage(filter, after, undefined, true);
+          exportRows.push(...page.orders);
+          after = page.nextCursor;
+        } while (after);
+        exportRows.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      }
       if (exportRows.length === 0) {
         setNotice(`No ${filterLabels[filter].toLowerCase()} orders are available to export.`);
         return;
@@ -193,7 +239,7 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
     setNotice(null);
     try {
       setNotice(`${order.orderId} - ${await recoverAdminOrder(order)}`);
-      setRefreshKey(key => key + 1);
+      refreshOrders();
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Recovery could not be verified.');
     } finally {
@@ -205,7 +251,7 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
     if (deletingOrderId) return;
     if (!window.confirm('Are you sure you want to delete this order? This action cannot be undone.')) return;
     setDeletingOrderId(order.orderId); setError(null); setNotice(null);
-    try { await deleteAdminOrder(order.orderId); setNotice(`Order ${order.orderId} deleted. Payment was not refunded.`); setRefreshKey((key) => key + 1); }
+    try { await deleteAdminOrder(order.orderId); setNotice(`Order ${order.orderId} deleted. Payment was not refunded.`); refreshOrders(); }
     catch (deleteError) { setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete this order.'); }
     finally { setDeletingOrderId(null); }
   };
@@ -227,7 +273,7 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
         </header>
         <div className="admin-desk">
         <header className="admin-title"><div><h1 className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">Orders</h1>
-            <p className="mt-2 text-sm text-zinc-400">Manage fulfillment without changing verified payment records.</p></div><div className="admin-page-actions"><Button type="button" variant="outline" onClick={() => void exportOrders()} disabled={exporting} className="border-white/20 bg-transparent text-zinc-100 hover:bg-white/10 hover:text-white">
+            <p className="mt-2 text-sm text-zinc-400">Manage fulfillment without changing verified payment records.</p></div><div className="admin-page-actions"><Button type="button" variant="outline" onClick={() => void exportOrders()} disabled={exporting || loading} className="border-white/20 bg-transparent text-zinc-100 hover:bg-white/10 hover:text-white">
               {exporting ? <LoaderCircle className="mr-2 animate-spin" size={15} aria-hidden="true" /> : <Download className="mr-2" size={15} aria-hidden="true" />}
               {exporting ? 'Exporting' : 'Export as CSV'}
             </Button>
@@ -242,23 +288,25 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
               <select
                 value={filter}
                 onChange={(event) => {
+                  setCursor(null);
                   setFilter(event.target.value as AdminOrderFilter);
                   setEditingOrderId(null);
                   setExpandedOrderId(null);
                 }}
-                disabled={saving || exporting}
+                disabled={saving || exporting || wait > 0}
                 className="min-h-10 rounded-lg border border-white/15 bg-[var(--admin-field)] px-3 text-sm text-white outline-none transition focus:border-white/50 focus:ring-2 focus:ring-white/15 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {filterOptions.map((option) => <option key={option} value={option}>{filterLabels[option]}</option>)}
               </select>
             </label><button
             type="button"
-            onClick={() => setRefreshKey((key) => key + 1)}
-            disabled={loading || saving}
+            onClick={refreshOrders}
+            disabled={loading || saving || wait > 0}
             className="inline-flex items-center justify-center gap-2 self-start rounded-lg px-3 py-2 text-sm text-zinc-400 transition hover:bg-white/5 hover:text-white disabled:cursor-not-allowed disabled:opacity-50 sm:self-auto"
           >
             <RefreshCw size={15} className={loading ? 'animate-spin' : ''} aria-hidden="true" /> Refresh
           </button></div>
+        {wait > 0 && <p role="status">Order requests can resume in {wait} seconds.</p>}
         <div aria-live="polite" className="mb-4 space-y-2">
           {notice && <p className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">{notice}</p>}
           {error && <p role="alert" className="rounded-lg border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-100">{error}</p>}
@@ -298,7 +346,7 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
                 {loading ? (
                   <tr><td colSpan={8} className="px-5 py-14 text-center text-zinc-400"><LoaderCircle className="mx-auto mb-3 animate-spin" size={20} aria-hidden="true" />Loading {filterLabels[filter].toLowerCase()} orders...</td></tr>
                 ) : filteredOrders.length === 0 ? (
-                  <tr><td colSpan={8} className="px-5 py-14 text-center text-zinc-400">{search.trim() ? `No ${filterLabels[filter].toLowerCase()} orders match “${search.trim()}”.` : filter === 'pending' ? 'No orders are currently pending.' : `No orders are currently in ${filterLabels[filter].toLowerCase()}.`}</td></tr>
+                  <tr><td colSpan={8} className="px-5 py-14 text-center text-zinc-400">{loadFailed ? 'Order list unavailable. Use Refresh to retry.' : nextCursor ? 'More records are available to search.' : search.trim() ? `No ${filterLabels[filter].toLowerCase()} orders match “${search.trim()}”.` : filter === 'pending' ? 'No orders are currently pending.' : `No orders are currently in ${filterLabels[filter].toLowerCase()}.`}</td></tr>
                 ) : filteredOrders.map((order) => {
                   const proposedStatus = pending[order.orderId] || order.fulfillmentStatus;
                   const isEditing = editingOrderId === order.orderId;
@@ -350,9 +398,13 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
             </table>
           </div>
         </div>
+        {nextCursor && loadedFilter === filter && <Button disabled={loading || wait > 0} onClick={() => {
+          if (loadFailed && cursor === nextCursor) setRefreshKey(key => key + 1);
+          else setCursor(nextCursor);
+        }}>Load more orders</Button>}
       </div></section>
     </main>
-    {walkInOpen && <WalkInOrderForm onClose={() => { setWalkInOpen(false); setRefreshKey((key) => key + 1); }} onCreated={() => setNotice('Walk-in order created successfully.')} />}
+    {walkInOpen && <WalkInOrderForm onClose={() => setWalkInOpen(false)} onCreated={() => { refreshOrders(); setNotice('Walk-in order created successfully.'); }} />}
     </>
   );
 }

@@ -6,11 +6,26 @@ type AdminSessionResponse = {
   message?: string;
 };
 
+export class AdminRateLimitError extends Error {
+  constructor(readonly retryAt: number) {
+    super(`Request limit reached. Retry at ${new Date(retryAt).toLocaleTimeString()}.`);
+  }
+}
+
+function checkQuota(response: Response, fallback?: number) {
+  if (response.status !== 429) return;
+  const header = response.headers.get('Retry-After');
+  const seconds = header === null ? fallback : Number(header);
+  const until = seconds != null && Number.isFinite(seconds) ? Date.now() + seconds * 1000 : Date.parse(header || '');
+  throw new AdminRateLimitError(Number.isFinite(until) ? until : Date.now() + 60000);
+}
+
 export async function verifyAdminSession(idToken: string): Promise<void> {
   const response = await fetch(paymentApiPath('/admin/session'), {
     headers: { Authorization: `Bearer ${idToken}` },
   });
 
+  checkQuota(response);
   const body = (await response.json().catch(() => null)) as AdminSessionResponse | null;
   if (!response.ok || !body?.success) {
     throw new Error(body?.message || 'Your administrator session could not be verified.');
@@ -123,11 +138,19 @@ export type FulfillmentSaveResult = {
   failed: Array<{ orderId: string | null; message: string }>;
 };
 
+const cooldowns = new Map<string, number>();
+
 async function adminFetch(path: string, init: RequestInit = {}) {
   const user = auth.currentUser;
   if (!user) throw new Error('Your administrator session has expired. Please sign in again.');
 
+  const group = path.split('?')[0];
+  const operation = [user.uid, init.method || 'GET', group, path.includes('export=1')].join('|');
+  const deadline = cooldowns.get(operation) || 0;
+  if (deadline > Date.now()) throw new AdminRateLimitError(deadline);
+  cooldowns.delete(operation);
   const idToken = await user.getIdToken();
+  init.signal?.throwIfAborted();
   const response = await fetch(paymentApiPath(path), {
     ...init,
     headers: {
@@ -143,6 +166,17 @@ async function adminFetch(path: string, init: RequestInit = {}) {
     // Hosting fallback pages and proxy errors are HTML, not API JSON.
   }
 
+  try {
+    checkQuota(response, (body as { retryAfter?: number } | null)?.retryAfter);
+  } catch (error) {
+    if (error instanceof AdminRateLimitError) {
+      cooldowns.set(operation, error.retryAt);
+      if (group !== '/admin/orders' || path.includes('export=1')) {
+        window.dispatchEvent(new CustomEvent('admin-quota', { detail: error.retryAt }));
+      }
+    }
+    throw error;
+  }
   if (!response.ok && response.status !== 207) {
     throw new Error(
       body?.message || `Administrator API request failed (${response.status}) at ${paymentApiPath(path)}. Restart or redeploy the API if this route is new.`,
@@ -152,13 +186,14 @@ async function adminFetch(path: string, init: RequestInit = {}) {
   return { response, body };
 }
 
-export async function fetchAdminOrders(status: AdminOrderFilter, signal?: AbortSignal): Promise<AdminOrder[]> {
-  const { body } = await adminFetch(`/admin/orders?status=${encodeURIComponent(status)}`, { signal });
-  const result = body as OrdersResponse | null;
-  if (!result?.success || !Array.isArray(result.orders)) {
-    throw new Error(result?.message || 'Unable to load orders.');
-  }
-  return result.orders;
+export async function fetchOrdersPage(status: AdminOrderFilter, cursor: string | null, signal?: AbortSignal, exporting = false) {
+  const params = new URLSearchParams({ status, page: '1' });
+  if (exporting) params.set('export', '1');
+  if (cursor) params.set('cursor', cursor);
+  const { body } = await adminFetch(`/admin/orders?${params}`, { signal });
+  const page = body as (OrdersResponse & {nextCursor: string | null}) | null;
+  if (!page?.success || !Array.isArray(page.orders)) throw new Error('Unable to load orders.');
+  return { orders: page.orders, nextCursor: page.nextCursor };
 }
 
 export async function createWalkInOrder(payload: WalkInOrderPayload): Promise<WalkInOrderResult> {

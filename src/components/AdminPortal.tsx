@@ -2,7 +2,7 @@ import '../styles/admin.css';
 import { KeyRound, LoaderCircle } from 'lucide-react';
 import { FormEvent, useEffect, useId, useState } from 'react';
 import { useAdminAuth } from '../hooks/useAdminAuth';
-import { verifyAdminSession } from '../lib/adminApi';
+import { AdminRateLimitError, verifyAdminSession } from '../lib/adminApi';
 import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
@@ -25,6 +25,24 @@ export function AdminPortal({ onExit }: AdminPortalProps) {
   const [serverAccess, setServerAccess] = useState<'idle' | 'checking' | 'allowed' | 'denied'>('idle');
   const [adminPage, setAdminPage] = useState<'orders' | 'inventory' | 'create'>('orders');
 
+  const [retryAt, setRetryAt] = useState(0);
+  useEffect(() => {
+    const handle = (event: Event) => {
+      setNow(Date.now());
+      setRetryAt((event as CustomEvent<number>).detail);
+    };
+    window.addEventListener('admin-quota', handle);
+    return () => window.removeEventListener('admin-quota', handle);
+  }, []);
+  const [now, setNow] = useState(Date.now);
+  const [sessionAttempt, setSessionAttempt] = useState(0);
+  const waiting = Math.max(0, Math.ceil((retryAt - now) / 1000));
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [waiting]);
+
   useEffect(() => {
     if (status !== 'authorized' || !user) {
       setServerAccess('idle');
@@ -35,7 +53,7 @@ export function AdminPortal({ onExit }: AdminPortalProps) {
     setServerAccess('checking');
     user
       .getIdToken()
-      .then(verifyAdminSession)
+      .then(token => active ? verifyAdminSession(token) : undefined)
       .then(() => {
         if (active) setServerAccess('allowed');
       })
@@ -43,13 +61,16 @@ export function AdminPortal({ onExit }: AdminPortalProps) {
         if (!active) return;
         setError(sessionError instanceof Error ? sessionError.message : 'Your administrator session could not be verified.');
         setServerAccess('denied');
-        await signOut();
+        if (sessionError instanceof AdminRateLimitError) {
+          setRetryAt(sessionError.retryAt);
+          setNow(Date.now());
+        } else await signOut();
       });
 
     return () => {
       active = false;
     };
-  }, [status, user, signOut]);
+  }, [status, user, signOut, sessionAttempt]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -86,12 +107,18 @@ export function AdminPortal({ onExit }: AdminPortalProps) {
   }
 
   if (status === 'authorized' && serverAccess === 'allowed' && user) {
-    if (adminPage === 'create') {
-      return <ProductCreation adminEmail={user.email} onSignOut={handleSignOut} onExit={onExit} onOpenInventory={() => setAdminPage('inventory')} onOpenOrders={() => setAdminPage('orders')} />;
-    }
-    return adminPage === 'inventory'
+    const screen = adminPage === 'create' ? <ProductCreation adminEmail={user.email} onSignOut={handleSignOut} onExit={onExit} onOpenInventory={() => setAdminPage('inventory')} onOpenOrders={() => setAdminPage('orders')} />
+      : adminPage === 'inventory'
       ? <InventoryManagement adminEmail={user.email} onSignOut={handleSignOut} onExit={onExit} onOpenOrders={() => setAdminPage('orders')} onOpenCreate={() => setAdminPage('create')} />
       : <AdminOrders adminEmail={user.email} onSignOut={handleSignOut} onExit={onExit} onOpenInventory={() => setAdminPage('inventory')} />;
+    return <>{screen}{waiting > 0 && <p role="status" className="fixed bottom-4 left-4 z-[150] rounded bg-zinc-900 p-3 text-white">
+      Limited operation available again in {waiting} seconds.
+    </p>}</>;
+  }
+
+  if (status === 'authorized' && serverAccess === 'denied' && retryAt) {
+    return <main className="admin-access p-8"><p role="status">{error} {waiting > 0 && `Retry in ${waiting}s.`}</p>
+      <Button disabled={waiting > 0} onClick={() => { setRetryAt(0); setSessionAttempt(n => n + 1); }}>Retry session</Button></main>;
   }
 
   if (status === 'unauthorized') {

@@ -225,6 +225,7 @@ app.use(cors({
   },
   methods: ['GET', 'POST', 'PATCH', 'DELETE'],
   allowedHeaders: ['Content-Type', 'Authorization'],
+  exposedHeaders: ['Retry-After'],
   credentials: false,                  // Set to true if you add cookie-based auth later
   maxAge: 86400,                       // Cache preflight for 24h to reduce OPTIONS calls
 }));
@@ -278,26 +279,53 @@ const paymentLimiter = rateLimit({
   },
 });
 
-const adminLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 30,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: 'Administrator request limit exceeded. Please try again later.',
-  },
+const adminAuthGuard = rateLimit({
+  windowMs: 15 * 60000, max: 30, skipSuccessfulRequests: true,
+  requestWasSuccessful: req => Boolean(req.adminUser),
+  standardHeaders: true, legacyHeaders: false,
+  message: { code: 'rate_limited', message: 'Too many administrator authentication attempts.' },
 });
 
-// Apply general limiter to all /api/ routes
-app.use('/api/', apiLimiter);
+function adminQuota(method, path, paged, exporting) {
+  if (path === '/session') return ['session', 20];
+  if (method === 'GET' && path === '/orders') return !paged ? ['full-list', 4] : exporting ? ['export', 30] : ['orders', 60];
+  if (method === 'GET') return ['catalog-read', 30];
+  if (path === '/orders/walk-in') return ['walk-in', 10];
+  if (/^\/orders\/[^/]+\/(recover|resend-email)$/.test(path)) return ['payment-actions', 6];
+  return path.startsWith('/orders') ? ['order-changes', 20] : ['catalog-changes', 20];
+}
+
+async function limitAdminOperation(req, res, next, database = db) {
+  const [bucket, limit] = adminQuota(req.method, req.path.toLowerCase().replace(/\/$/, ''), req.query.page === '1', req.query.export === '1');
+  const key = crypto.createHash('sha256').update(req.adminUser.uid).digest('hex');
+  const ref = database?.collection('_config').doc('adminLimits').collection(bucket).doc(key);
+  if (!ref) return res.status(503).json({ message: 'Administrator quota service unavailable.' });
+  try {
+    const retry = await database.runTransaction(async tx => {
+      const current = (await tx.get(ref)).data();
+      const now = Date.now();
+      const active = current && current.until > now;
+      if (active && current.count >= limit) return Math.ceil((current.until - now) / 1000);
+      tx.set(ref, { count: active ? current.count + 1 : 1, until: active ? current.until : now + 60000 });
+      return 0;
+    });
+    if (retry) return res.set('Retry-After', String(retry)).status(429).json({
+      code: 'rate_limited', retryAfter: retry, message: 'Request limit reached for this administrator operation.',
+    });
+  } catch {
+    return res.status(503).json({ message: 'Administrator quota service unavailable.' });
+  }
+  next();
+}
+
+app.use('/api/', (req, res, next) => /^\/admin(?:\/|$)/i.test(req.path) ? next() : apiLimiter(req, res, next));
 
 // Apply stricter limiter specifically to payment-sensitive endpoints
 app.use('/api/create-order', paymentLimiter);
 app.use('/api/verify-payment', paymentLimiter);
 // Keep all current and future administrator endpoints behind the same token
 // and role verification boundary.
-app.use('/api/admin', adminLimiter, requireAdmin);
+app.use('/api/admin', adminAuthGuard, requireAdmin, limitAdminOperation);
 
 const customerAuth = require('./customer-auth.cjs').createCustomerAuth({
   database: db,
@@ -901,25 +929,27 @@ app.get('/api/admin/orders', async (req, res) => {
   }
 
   try {
-    if (selectedStatus === 'pending') {
-      const snapshot = await db.collection('pendingOrders').get();
-      const orders = snapshot.docs
-        .map((document) => ({ raw: document.data(), response: pendingAdminOrderResponse(document.id, document.data()) }))
-        .sort((a, b) => timestampSortValue(b.raw.createdAt) - timestampSortValue(a.raw.createdAt))
-        .map(({ response }) => response);
-      return res.status(200).json({ success: true, orders });
+    const pending = selectedStatus === 'pending';
+    let query = db.collection(pending ? 'pendingOrders' : 'orders');
+    // Production also includes historical orders without an explicit fulfillment status.
+    if (selectedStatus === 'delivered' || selectedStatus === 'out_for_delivery') {
+      query = query.where('fulfillmentStatus', '==', selectedStatus);
     }
-
-    const snapshot = await db.collection('orders').get();
-    const orders = snapshot.docs
-      .map((document) => ({ raw: document.data(), response: adminOrderResponse(document.id, document.data()) }))
-      .filter(({ response }) => !selectedStatus || (selectedStatus === 'paid'
-        ? response.paymentStatus === 'paid'
-        : response.fulfillmentStatus === selectedStatus))
-      .sort((a, b) => timestampSortValue(b.raw.createdAt) - timestampSortValue(a.raw.createdAt))
-      .map(({ response }) => response);
-
-    return res.status(200).json({ success: true, orders });
+    query = query.orderBy(admin.firestore.FieldPath.documentId());
+    const cursor = req.query.cursor;
+    if (cursor !== undefined && (typeof cursor !== 'string' || !cursor || cursor.includes('/') || Buffer.byteLength(cursor) > 1500)) {
+      return res.status(400).json({ message: 'Invalid order cursor.' });
+    }
+    if (cursor) query = query.startAfter(cursor);
+    const paged = req.query.page === '1';
+    if (paged) query = query.limit(101);
+    const snapshot = await query.get();
+    const docs = paged ? snapshot.docs.slice(0, 100) : snapshot.docs;
+    const orders = docs.map(doc => pending ? pendingAdminOrderResponse(doc.id, doc.data()) : adminOrderResponse(doc.id, doc.data()))
+      .filter(order => pending || !selectedStatus || (selectedStatus === 'paid'
+        ? order.paymentStatus === 'paid' : order.fulfillmentStatus === selectedStatus))
+      .sort((a, b) => timestampSortValue(b.createdAt) - timestampSortValue(a.createdAt));
+    return res.json({ success: true, orders, nextCursor: paged && snapshot.size > 100 ? docs.at(-1).id : null });
   } catch (error) {
     console.error('[Admin Orders] Failed to list orders:', error.message);
     return res.status(500).json({ success: false, message: 'Unable to load orders.' });
@@ -2495,4 +2525,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { reconcileRazorpayOrders, recoverRazorpayOrder, sendOrderConfirmationEmail, createPaymentOrderRequest, resolveCheckoutItems, app, calculateCheckoutPricing, validateCheckoutDetails, pendingOrderItem, paidOrderItem, parseNewProductSizes, coupleStockAdapters, createPaidOrderWithFulfillment, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest, claimRazorpayEvent, selectCollectionAddition, pendingAdminOrderResponse, isAdminOrderFilter };
+module.exports = { limitAdminOperation, adminQuota, reconcileRazorpayOrders, recoverRazorpayOrder, sendOrderConfirmationEmail, createPaymentOrderRequest, resolveCheckoutItems, app, calculateCheckoutPricing, validateCheckoutDetails, pendingOrderItem, paidOrderItem, parseNewProductSizes, coupleStockAdapters, createPaidOrderWithFulfillment, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest, claimRazorpayEvent, selectCollectionAddition, pendingAdminOrderResponse, isAdminOrderFilter };
