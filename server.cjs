@@ -945,7 +945,8 @@ app.get('/api/admin/orders', async (req, res) => {
     if (paged) query = query.limit(101);
     const snapshot = await query.get();
     const docs = paged ? snapshot.docs.slice(0, 100) : snapshot.docs;
-    const orders = docs.map(doc => pending ? pendingAdminOrderResponse(doc.id, doc.data()) : adminOrderResponse(doc.id, doc.data()))
+    const orders = docs.filter(doc => !pending || !doc.data().adminHiddenAt)
+      .map(doc => pending ? pendingAdminOrderResponse(doc.id, doc.data()) : adminOrderResponse(doc.id, doc.data()))
       .filter(order => pending || !selectedStatus || (selectedStatus === 'paid'
         ? order.paymentStatus === 'paid' : order.fulfillmentStatus === selectedStatus))
       .sort((a, b) => timestampSortValue(b.createdAt) - timestampSortValue(a.createdAt));
@@ -956,27 +957,59 @@ app.get('/api/admin/orders', async (req, res) => {
   }
 });
 
+async function deleteProductionOrder(database, orderId) {
+  const orderRef = database.collection('orders').doc(orderId);
+  await database.runTransaction(async transaction => {
+    const snapshot = await transaction.get(orderRef);
+    if (!snapshot.exists) throw checkoutValidationError(404, 'Order no longer exists.');
+    const order = snapshot.data();
+    const legacyProduction = order.fulfillmentStatus == null && order.status === 'paid';
+    if (order.fulfillmentStatus !== 'production' && !legacyProduction) {
+      throw checkoutValidationError(409, 'Only orders awaiting fulfillment in Production can be deleted. Refresh the list.');
+    }
+    if (order.payment?.gateway === 'razorpay' || order.payment?.razorpayOrderId === orderId) {
+      // Prevent a later capture callback from recreating this deleted order.
+      transaction.set(database.collection('deletedPaymentOrders').doc(orderId), { deleted: true });
+    }
+    transaction.delete(fulfillmentOrderRef('production', orderId, database));
+    transaction.delete(orderRef);
+  });
+}
+
+async function dismissPendingOrder(database, orderId, adminUid) {
+  const pendingRef = database.collection('pendingOrders').doc(orderId);
+  await database.runTransaction(async transaction => {
+    const snapshot = await transaction.get(pendingRef);
+    if (!snapshot.exists) throw checkoutValidationError(404, 'Pending order no longer exists.');
+    if (snapshot.data().adminHiddenAt) throw checkoutValidationError(409, 'Pending order has already been removed from this list.');
+    transaction.update(pendingRef, { adminHiddenAt: new Date().toISOString(), adminHiddenBy: adminUid });
+  });
+}
+
+app.delete('/api/admin/pending-fulfillment/:orderId', async (req, res) => {
+  if (!db) return res.status(503).json({ success: false, message: 'Orders are unavailable.' });
+  const orderId = req.params.orderId;
+  if (!/^[A-Za-z0-9_-]{1,150}$/.test(orderId)) return res.status(400).json({ success: false, message: 'Invalid order identifier.' });
+  try {
+    await dismissPendingOrder(db, orderId, req.adminUser.uid);
+    return res.json({ success: true, orderId });
+  } catch (error) {
+    if (error.statusCode === 404 || error.statusCode === 409) return res.status(error.statusCode).json({ success: false, message: error.message });
+    console.error('[Admin Orders] Failed to remove pending row:', error.message);
+    return res.status(500).json({ success: false, message: 'Unable to remove pending order.' });
+  }
+});
+
 app.delete('/api/admin/orders/:orderId', async (req, res) => {
   if (!db) return res.status(503).json({ success: false, message: 'Orders are unavailable because the database is not configured.' });
   const orderId = typeof req.params.orderId === 'string' ? req.params.orderId.trim() : '';
   if (!/^[A-Za-z0-9_-]{1,150}$/.test(orderId)) return res.status(400).json({ success: false, message: 'Invalid order identifier.' });
 
   try {
-    const orderRef = db.collection('orders').doc(orderId);
-    const snapshot = await orderRef.get();
-    if (!snapshot.exists) return res.status(404).json({ success: false, message: 'Order no longer exists.' });
-    // Deletion intentionally does not restore stock or imply a refund. Inventory
-    // effects and payment records cannot be safely reversed from an admin delete.
-    const batch = db.batch();
-    if (snapshot.data().payment?.gateway === 'razorpay') {
-      batch.set(db.collection('deletedPaymentOrders').doc(orderId), { deleted: true });
-      batch.delete(db.collection('pendingOrders').doc(orderId));
-    }
-    batch.delete(orderRef);
-    for (const status of FULFILLMENT_STATUSES) batch.delete(fulfillmentOrderRef(status, orderId));
-    await batch.commit();
+    await deleteProductionOrder(db, orderId);
     return res.status(200).json({ success: true, orderId });
   } catch (error) {
+    if (error.statusCode === 404 || error.statusCode === 409) return res.status(error.statusCode).json({ success: false, message: error.message });
     console.error(`[Admin Orders] Failed to delete ${orderId}:`, error.message);
     return res.status(500).json({ success: false, message: 'Unable to delete this order.' });
   }
@@ -2525,4 +2558,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { limitAdminOperation, adminQuota, reconcileRazorpayOrders, recoverRazorpayOrder, sendOrderConfirmationEmail, createPaymentOrderRequest, resolveCheckoutItems, app, calculateCheckoutPricing, validateCheckoutDetails, pendingOrderItem, paidOrderItem, parseNewProductSizes, coupleStockAdapters, createPaidOrderWithFulfillment, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest, claimRazorpayEvent, selectCollectionAddition, pendingAdminOrderResponse, isAdminOrderFilter };
+module.exports = { dismissPendingOrder, deleteProductionOrder, limitAdminOperation, adminQuota, reconcileRazorpayOrders, recoverRazorpayOrder, sendOrderConfirmationEmail, createPaymentOrderRequest, resolveCheckoutItems, app, calculateCheckoutPricing, validateCheckoutDetails, pendingOrderItem, paidOrderItem, parseNewProductSizes, coupleStockAdapters, createPaidOrderWithFulfillment, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest, claimRazorpayEvent, selectCollectionAddition, pendingAdminOrderResponse, isAdminOrderFilter };

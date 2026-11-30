@@ -6,12 +6,14 @@ import {
   type FulfillmentStatus,
   fetchOrdersPage, AdminRateLimitError,
   deleteAdminOrder,
+  dismissPendingOrder,
   recoverAdminOrder,
   saveFulfillmentStatuses,
 } from '../lib/adminApi';
 import { cn } from '../lib/utils';
 import { formatPrice } from '../utils/format';
 import { Button } from './ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
 import { WalkInOrderForm } from './WalkInOrderForm';
 import { buildOrdersCsv, customerName, formatOrderDate } from '../utils/ordersCsv';
 
@@ -81,6 +83,7 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
   const [refreshKey, setRefreshKey] = useState(0);
   const [walkInOpen, setWalkInOpen] = useState(false);
   const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
+  const [pendingDeleteOrder, setPendingDeleteOrder] = useState<AdminOrder | null>(null);
   const [search, setSearch] = useState('');
 
   const [cursor, setCursor] = useState<string | null>(null);
@@ -249,11 +252,48 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
 
   const deleteOrder = async (order: AdminOrder) => {
     if (deletingOrderId) return;
-    if (!window.confirm('Are you sure you want to delete this order? This action cannot be undone.')) return;
+    const details = [
+      'Permanently delete this order from Production?',
+      `Customer: ${customerName(order)}`,
+      `Order ID: ${order.orderId}`,
+      `Amount: ${formatPrice(order.pricing.total)}`,
+      `Recorded payment status: ${order.paymentStatus || 'unknown'}`,
+      'This cannot be undone. Deleting the order does not cancel or refund its payment.',
+    ];
+    if (!window.confirm(details.join('\n'))) return;
     setDeletingOrderId(order.orderId); setError(null); setNotice(null);
-    try { await deleteAdminOrder(order.orderId); setNotice(`Order ${order.orderId} deleted. Payment was not refunded.`); refreshOrders(); }
+    try {
+      await deleteAdminOrder(order.orderId);
+      setOrders(rows => rows.filter(row => row.orderId !== order.orderId));
+      setPending(changes => {
+        const next = { ...changes };
+        delete next[order.orderId];
+        return next;
+      });
+      setNotice(`Order ${order.orderId} permanently deleted. Payment was not refunded.`);
+      refreshOrders();
+    }
     catch (deleteError) { setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete this order.'); }
     finally { setDeletingOrderId(null); }
+  };
+
+  const deletePendingRow = async () => {
+    if (!pendingDeleteOrder || deletingOrderId) return;
+    const orderId = pendingDeleteOrder.orderId;
+    setDeletingOrderId(orderId);
+    setError(null);
+    setNotice(null);
+    try {
+      await dismissPendingOrder(orderId);
+      setOrders(rows => rows.filter(row => row.orderId !== orderId));
+      setPendingDeleteOrder(null);
+      setNotice(`Order ${orderId} removed from Pending Fulfillment. Payment was not refunded.`);
+      refreshOrders();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Unable to remove this pending order.');
+    } finally {
+      setDeletingOrderId(null);
+    }
   };
 
   return (
@@ -368,8 +408,8 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
                           </button>
                         </td>
                         <td className="px-5 py-4 align-top font-medium text-zinc-100">{formatPrice(order.pricing.total)}</td>
-                        <td className="px-5 py-4 align-top"><p className="text-zinc-200">{order.orderType === 'walk-in' ? 'Walk-in' : 'Online'}</p><p className="mt-1 text-xs capitalize text-zinc-400">{order.payment.method === 'other' ? order.payment.otherMethod || 'Other' : order.payment.method || order.payment.gateway || '—'}</p><p className="mt-1 text-xs text-zinc-500">{order.paymentStatus || '—'}</p></td>
-                        <td className="px-5 py-4 align-top whitespace-nowrap text-zinc-300">{formatOrderDate(order.createdAt)}{!order.isPending && <button type="button" onClick={() => void deleteOrder(order)} disabled={Boolean(deletingOrderId)} className="mt-2 block rounded-lg border border-red-400/30 px-2 py-1 text-xs text-red-200 hover:bg-red-400/10 disabled:opacity-50">{deletingOrderId === order.orderId ? 'Deleting…' : 'Delete'}</button>}</td>
+                        <td className="px-5 py-4 align-top"><p className="text-zinc-200">{order.orderType === 'walk-in' ? 'Walk-in' : 'Online'}</p><p className="mt-1 text-xs capitalize text-zinc-400">{order.payment.method === 'other' ? order.payment.otherMethod || 'Other' : order.payment.method || order.payment.gateway || '—'}</p><p className="mt-1 text-xs text-zinc-500">{order.paymentStatus || '—'}</p>{order.isPending && <button type="button" aria-label={`Delete pending order ${order.orderId}`} onClick={() => setPendingDeleteOrder(order)} className="mt-2 rounded-md border border-red-400/40 bg-transparent px-2 py-1 text-xs text-red-200 transition hover:bg-red-400/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-300">Delete</button>}</td>
+                        <td className="px-5 py-4 align-top whitespace-nowrap text-zinc-300">{formatOrderDate(order.createdAt)}{!order.isPending && order.fulfillmentStatus === 'production' && <button type="button" aria-label={`Delete order ${order.orderId}`} onClick={() => void deleteOrder(order)} disabled={Boolean(deletingOrderId)} className="mt-2 block rounded-lg border border-red-400/30 px-2 py-1 text-xs text-red-200 hover:bg-red-400/10 disabled:opacity-50">{deletingOrderId === order.orderId ? 'Deleting…' : 'Delete'}</button>}</td>
                         <td className="px-2 py-4 align-top">
                           {(order.isPending || order.canResendEmail) && (
                             <Button type="button" size="default" variant="outline" disabled={Boolean(recovering)} onClick={() => void recoverOrder(order)}>
@@ -405,6 +445,17 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
       </div></section>
     </main>
     {walkInOpen && <WalkInOrderForm onClose={() => setWalkInOpen(false)} onCreated={() => { refreshOrders(); setNotice('Walk-in order created successfully.'); }} />}
+    <Dialog open={Boolean(pendingDeleteOrder)} onOpenChange={open => { if (!open && !deletingOrderId) setPendingDeleteOrder(null); }}>
+      <DialogContent className="border-white/15 bg-[var(--admin-panel)] text-zinc-100">
+        <DialogTitle>Delete from Pending Fulfillment?</DialogTitle>
+        <DialogDescription className="text-zinc-300">This permanently removes the row from this admin list. Payment recovery continues. This does not refund the payment.</DialogDescription>
+        {pendingDeleteOrder && <div className="space-y-1 text-sm"><p>Customer: {customerName(pendingDeleteOrder)}</p><p>Order ID: {pendingDeleteOrder.orderId}</p><p>Amount: {formatPrice(pendingDeleteOrder.pricing.total)}</p></div>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" disabled={Boolean(deletingOrderId)} onClick={() => setPendingDeleteOrder(null)}>Cancel</Button>
+          <Button type="button" disabled={Boolean(deletingOrderId)} onClick={() => void deletePendingRow()} className="bg-red-700 text-white hover:bg-red-600">{deletingOrderId ? 'Deleting…' : 'Confirm Delete'}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
     </>
   );
 }

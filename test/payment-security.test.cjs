@@ -7,7 +7,7 @@ const test = require('node:test');
 // tests away from the developer's root .env and real payment/email credentials.
 const originalCwd = process.cwd();
 process.chdir(os.tmpdir());
-const { app, reconcileRazorpayOrders, recoverRazorpayOrder, sendOrderConfirmationEmail, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest } = require('../server.cjs');
+const { app, dismissPendingOrder, deleteProductionOrder, reconcileRazorpayOrders, recoverRazorpayOrder, sendOrderConfirmationEmail, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest } = require('../server.cjs');
 process.chdir(originalCwd);
 
 function fakeDatabase() {
@@ -694,4 +694,46 @@ test('scheduled verification retries a timeout once and preserves an unverifiabl
   assert.equal(calls, 2);
   assert.deepEqual(database.read('pendingOrders', id), checkout);
   assert.equal(database.count('orders'), 0);
+});
+
+
+test('production deletion removes only the selected order and production mirror and preserves recovery context', async () => {
+  const db = fakeDatabase();
+  const id = 'order_delete';
+  const order = { status: 'paid', fulfillmentStatus: 'production', payment: { gateway: 'razorpay' } };
+  const pending = pendingOrder(id);
+  db.seed('orders', id, order);
+  db.seed('orders_production', id, order);
+  db.seed('pendingOrders', id, pending);
+  db.seed('orders', 'another', order);
+  db.seed('orders_production', 'another', order);
+  await deleteProductionOrder(db, id);
+  assert.equal(db.read('orders', id), undefined);
+  assert.equal(db.read('orders_production', id), undefined);
+  assert.deepEqual(db.read('pendingOrders', id), pending);
+  assert.deepEqual(db.read('orders', 'another'), order);
+  assert.deepEqual(db.read('orders_production', 'another'), order);
+  assert.deepEqual(db.read('deletedPaymentOrders', id), { deleted: true });
+  await assert.rejects(deleteProductionOrder(db, id), { statusCode: 404 });
+  for (const fulfillmentStatus of ['delivered', 'out_for_delivery', 'unknown']) {
+    const other = { ...order, fulfillmentStatus };
+    db.seed('orders', 'another', other);
+    await assert.rejects(deleteProductionOrder(db, 'another'), { statusCode: 409 });
+    assert.deepEqual(db.read('orders', 'another'), other);
+    assert.equal(db.read('deletedPaymentOrders', 'another'), undefined);
+  }
+});
+
+test('pending row dismissal preserves payment recovery and other orders', async () => {
+  const database = fakeDatabase();
+  const checkout = pendingOrder('order_dismiss');
+  database.seed('pendingOrders', 'order_dismiss', checkout);
+  database.seed('pendingOrders', 'order_other', pendingOrder('order_other'));
+  await dismissPendingOrder(database, 'order_dismiss', 'admin_fixture');
+  assert.equal(database.read('pendingOrders', 'order_dismiss').adminHiddenBy, 'admin_fixture');
+  assert.ok(database.read('pendingOrders', 'order_dismiss').adminHiddenAt);
+  assert.deepEqual(database.read('pendingOrders', 'order_other'), pendingOrder('order_other'));
+  assert.equal(database.count('orders'), 0);
+  await assert.rejects(dismissPendingOrder(database, 'order_dismiss', 'admin_fixture'), { statusCode: 409 });
+  await assert.rejects(dismissPendingOrder(database, 'order_missing', 'admin_fixture'), { statusCode: 404 });
 });

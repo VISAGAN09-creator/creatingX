@@ -24,7 +24,7 @@ test('Orders screen handles rapid input, pagination, export, refresh, walk-in an
     const { stdout } = await promisify(execFile)(chrome, ['--headless', '--disable-gpu', '--disable-background-networking',
       '--no-first-run', '--user-data-dir=' + path.join(dir,'profile'), '--virtual-time-budget=12000', '--dump-dom',pathToFileURL(file).href],
       { timeout: 35000, maxBuffer: 8000000, windowsHide: true });
-    assert.equal(stdout.match(/<output>([^<]*)<\/output>/)?.[1], 'passed');
+    assert.equal(stdout.match(/<output[^>]*>([^<]*)<\/output>/)?.[1], 'passed', stdout.slice(-1000));
   } finally {
     fs.rmSync(dir, {recursive:true, force:true, maxRetries:5});
   }
@@ -36,8 +36,14 @@ import {createRoot} from 'react-dom/client';
 import {AdminOrders} from './src/components/AdminOrders';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let calls=0, limited=false, exported=false, paginate=false, created=0;
+let deleted = false, pendingDismissed = false;
 HTMLAnchorElement.prototype.click = () => { exported=true; };
 window.fetch = async (url,init) => {
+  if(init?.method === 'DELETE'){
+    if(String(url).endsWith('/pending-fulfillment/fixture-pending')) pendingDismissed=true;
+    else {check(String(url).endsWith('/orders/fixture-production'),'delete target');deleted=true;}
+    return Response.json({success:true});
+  }
   if(String(url).includes('/inventory')) return Response.json({success:true, products:[{productId:'fixture-product',name:'Fixture shirt',price:10,flags:{couple:false},sizes:{M:2}}]});
   if(String(url).includes('/walk-in')){
     const draft=JSON.parse(init.body);
@@ -48,8 +54,8 @@ window.fetch = async (url,init) => {
   calls++;
   if(limited) return Response.json({code:'rate_limited'}, {status:429,headers:{'Retry-After':'2'}});
   const status = new URL(url,'https://fixture.invalid').searchParams.get('status');
-  const row = {orderId:'fixture-'+status,customer:{email:'person@example.invalid',phone:'5550001'},items:[],payment:{},pricing:{total:10},shipping:{},fulfillmentStatus:status};
-  return Response.json({success:true,orders:[row],nextCursor:paginate && !String(url).includes('cursor=')?'fixture-next':null});
+  const row = {orderId:'fixture-'+status,isPending:status==='pending',paymentStatus:'captured',customer:{name:'Fixture Customer',email:'person@example.invalid',phone:'5550001'},items:[],payment:{},pricing:{total:10},shipping:{},fulfillmentStatus:status};
+  return Response.json({success:true,orders:(deleted && status==='production') || (pendingDismissed && status==='pending')?[]:[row],nextCursor:paginate && !String(url).includes('cursor=')?'fixture-next':null});
 };
 createRoot(document.querySelector('#root')).render(<React.StrictMode><AdminOrders /></React.StrictMode>);
 function check(ok,msg){if(!ok) throw Error(msg);}
@@ -63,6 +69,7 @@ async function run(){
   check(document.body.innerText.includes('fixture-out_for_delivery'),'delivery filter');
   choose('production');choose('delivered'); await sleep(300);
   check(calls===3 && document.body.innerText.includes('fixture-delivered'),'rapid filters '+calls);
+  check(!document.querySelector('[aria-label^="Delete order"]'),'delivered cannot be deleted');
   const search=document.querySelector('input[aria-label="Search orders"]');
   for(const value of ['fixture','person@','5550001']){
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,value);
@@ -89,6 +96,23 @@ async function run(){
   }
   modal.querySelector('input[type=checkbox]').click(); await sleep(30);button('Create walk-in order').click();await sleep(100);
   check(created===1 && document.body.innerText.includes('walk-fixture'),'walk-in receipt');
+  button('Close').click();paginate=false;choose('production');await sleep(350);
+  let confirmDelete=false;
+  window.confirm=message=>{
+    for(const detail of ['Fixture Customer','fixture-production','10','captured','cannot be undone']) check(message.includes(detail),'confirmation missing '+detail);
+    return confirmDelete;
+  };
+  button('Delete order fixture-production').click();await sleep(30);check(!deleted,'cancelled deletion');
+  confirmDelete=true;button('Delete order fixture-production').click();await sleep(350);
+  check(deleted && !document.querySelector('[aria-label^="Delete order"]') && document.body.innerText.includes('permanently deleted'),'confirmed deletion');
+  choose('pending');await sleep(350);
+  check(button('Verify & Recover') && button('Delete pending order fixture-pending'),'pending actions visible');
+  button('Delete pending order fixture-pending').click();await sleep(30);
+  check(document.body.innerText.includes('Fixture Customer') && document.body.innerText.includes('Payment recovery continues'),'pending confirmation');
+  button('Cancel').click();await sleep(30);check(!pendingDismissed,'pending cancel');
+  button('Delete pending order fixture-pending').click();await sleep(30);button('Confirm Delete').click();await sleep(350);
+  check(pendingDismissed && !document.querySelector('[aria-label="Delete pending order fixture-pending"]'),'pending dismissal');
+
 
 }
 run().then(()=>document.querySelector('output').textContent='passed').catch(e=>document.querySelector('output').textContent=e.message);
