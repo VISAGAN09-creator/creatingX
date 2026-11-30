@@ -225,10 +225,10 @@ export async function deleteAdminOrder(orderId: string): Promise<void> {
   if (!(body as { success?: boolean } | null)?.success) throw new Error((body as { message?: string } | null)?.message || 'Unable to delete this order.');
 }
 
-export async function dismissPendingOrder(orderId: string): Promise<void> {
+export async function deletePendingOrder(orderId: string): Promise<void> {
   const { body } = await adminFetch(`/admin/pending-fulfillment/${encodeURIComponent(orderId)}`, { method: 'DELETE' });
   if (!(body as { success?: boolean } | null)?.success) {
-    throw new Error((body as { message?: string } | null)?.message || 'Unable to remove this pending order.');
+    throw new Error((body as { message?: string } | null)?.message || 'Unable to delete this pending order.');
   }
 }
 

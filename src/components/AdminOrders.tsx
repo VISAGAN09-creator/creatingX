@@ -6,7 +6,7 @@ import {
   type FulfillmentStatus,
   fetchOrdersPage, AdminRateLimitError,
   deleteAdminOrder,
-  dismissPendingOrder,
+  deletePendingOrder,
   recoverAdminOrder,
   saveFulfillmentStatuses,
 } from '../lib/adminApi';
@@ -284,13 +284,13 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
     setError(null);
     setNotice(null);
     try {
-      await dismissPendingOrder(orderId);
+      await deletePendingOrder(orderId);
       setOrders(rows => rows.filter(row => row.orderId !== orderId));
       setPendingDeleteOrder(null);
-      setNotice(`Order ${orderId} removed from Pending Fulfillment. Payment was not refunded.`);
+      setNotice(`Order ${orderId} permanently deleted from Pending Fulfillment.`);
       refreshOrders();
     } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : 'Unable to remove this pending order.');
+      setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete this pending order.');
     } finally {
       setDeletingOrderId(null);
     }
@@ -447,8 +447,8 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
     {walkInOpen && <WalkInOrderForm onClose={() => setWalkInOpen(false)} onCreated={() => { refreshOrders(); setNotice('Walk-in order created successfully.'); }} />}
     <Dialog open={Boolean(pendingDeleteOrder)} onOpenChange={open => { if (!open && !deletingOrderId) setPendingDeleteOrder(null); }}>
       <DialogContent className="border-white/15 bg-[var(--admin-panel)] text-zinc-100">
-        <DialogTitle>Delete from Pending Fulfillment?</DialogTitle>
-        <DialogDescription className="text-zinc-300">This permanently removes the row from this admin list. Payment recovery continues. This does not refund the payment.</DialogDescription>
+        <DialogTitle>Delete Pending Order?</DialogTitle>
+        <DialogDescription className="text-zinc-300">This permanently deletes the pending checkout record from Firestore. It cannot be undone and payment recovery will no longer be possible for this order. This does not refund any payment.</DialogDescription>
         {pendingDeleteOrder && <div className="space-y-1 text-sm"><p>Customer: {customerName(pendingDeleteOrder)}</p><p>Order ID: {pendingDeleteOrder.orderId}</p><p>Amount: {formatPrice(pendingDeleteOrder.pricing.total)}</p></div>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" disabled={Boolean(deletingOrderId)} onClick={() => setPendingDeleteOrder(null)}>Cancel</Button>

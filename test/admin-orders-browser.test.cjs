@@ -108,7 +108,7 @@ async function run(){
   choose('pending');await sleep(350);
   check(button('Verify & Recover') && button('Delete pending order fixture-pending'),'pending actions visible');
   button('Delete pending order fixture-pending').click();await sleep(30);
-  check(document.body.innerText.includes('Fixture Customer') && document.body.innerText.includes('Payment recovery continues'),'pending confirmation');
+  check(document.body.innerText.includes('Fixture Customer') && document.body.innerText.includes('permanently deletes'),'pending confirmation');
   button('Cancel').click();await sleep(30);check(!pendingDismissed,'pending cancel');
   button('Delete pending order fixture-pending').click();await sleep(30);button('Confirm Delete').click();await sleep(350);
   check(pendingDismissed && !document.querySelector('[aria-label="Delete pending order fixture-pending"]'),'pending dismissal');

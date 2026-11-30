@@ -976,13 +976,26 @@ async function deleteProductionOrder(database, orderId) {
   });
 }
 
-async function dismissPendingOrder(database, orderId, adminUid) {
+/**
+ * Permanently deletes an abandoned checkout from `pendingOrders`. Records that
+ * carry a captured payment or an open payment-review flag are refused: they are
+ * financial evidence and must be reconciled through the recovery flow instead.
+ */
+async function deletePendingOrder(database, orderId) {
   const pendingRef = database.collection('pendingOrders').doc(orderId);
   await database.runTransaction(async transaction => {
     const snapshot = await transaction.get(pendingRef);
     if (!snapshot.exists) throw checkoutValidationError(404, 'Pending order no longer exists.');
-    if (snapshot.data().adminHiddenAt) throw checkoutValidationError(409, 'Pending order has already been removed from this list.');
-    transaction.update(pendingRef, { adminHiddenAt: new Date().toISOString(), adminHiddenBy: adminUid });
+    const pending = snapshot.data() || {};
+    const captured = (Array.isArray(pending.capturedPaymentIds) && pending.capturedPaymentIds.length > 0)
+      || pending.paymentStatus === 'captured'
+      || pending.status === 'captured_inventory_conflict'
+      || Boolean(pending.paymentException)
+      || Boolean(pending.recoveryIssue);
+    if (captured) {
+      throw checkoutValidationError(409, 'This checkout has a captured payment or needs payment review and cannot be deleted. Recover or refund it first.');
+    }
+    transaction.delete(pendingRef);
   });
 }
 
@@ -991,12 +1004,12 @@ app.delete('/api/admin/pending-fulfillment/:orderId', async (req, res) => {
   const orderId = req.params.orderId;
   if (!/^[A-Za-z0-9_-]{1,150}$/.test(orderId)) return res.status(400).json({ success: false, message: 'Invalid order identifier.' });
   try {
-    await dismissPendingOrder(db, orderId, req.adminUser.uid);
+    await deletePendingOrder(db, orderId);
     return res.json({ success: true, orderId });
   } catch (error) {
     if (error.statusCode === 404 || error.statusCode === 409) return res.status(error.statusCode).json({ success: false, message: error.message });
-    console.error('[Admin Orders] Failed to remove pending row:', error.message);
-    return res.status(500).json({ success: false, message: 'Unable to remove pending order.' });
+    console.error('[Admin Orders] Failed to delete pending order:', error.message);
+    return res.status(500).json({ success: false, message: 'Unable to delete pending order.' });
   }
 });
 
@@ -2558,4 +2571,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { dismissPendingOrder, deleteProductionOrder, limitAdminOperation, adminQuota, reconcileRazorpayOrders, recoverRazorpayOrder, sendOrderConfirmationEmail, createPaymentOrderRequest, resolveCheckoutItems, app, calculateCheckoutPricing, validateCheckoutDetails, pendingOrderItem, paidOrderItem, parseNewProductSizes, coupleStockAdapters, createPaidOrderWithFulfillment, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest, claimRazorpayEvent, selectCollectionAddition, pendingAdminOrderResponse, isAdminOrderFilter };
+module.exports = { deletePendingOrder, deleteProductionOrder, limitAdminOperation, adminQuota, reconcileRazorpayOrders, recoverRazorpayOrder, sendOrderConfirmationEmail, createPaymentOrderRequest, resolveCheckoutItems, app, calculateCheckoutPricing, validateCheckoutDetails, pendingOrderItem, paidOrderItem, parseNewProductSizes, coupleStockAdapters, createPaidOrderWithFulfillment, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest, claimRazorpayEvent, selectCollectionAddition, pendingAdminOrderResponse, isAdminOrderFilter };

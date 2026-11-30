@@ -7,7 +7,7 @@ const test = require('node:test');
 // tests away from the developer's root .env and real payment/email credentials.
 const originalCwd = process.cwd();
 process.chdir(os.tmpdir());
-const { app, dismissPendingOrder, deleteProductionOrder, reconcileRazorpayOrders, recoverRazorpayOrder, sendOrderConfirmationEmail, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest } = require('../server.cjs');
+const { app, deletePendingOrder, deleteProductionOrder, reconcileRazorpayOrders, recoverRazorpayOrder, sendOrderConfirmationEmail, createRazorpayPaidOrder, verifyRazorpayPaymentRequest, handleRazorpayWebhookRequest } = require('../server.cjs');
 process.chdir(originalCwd);
 
 function fakeDatabase() {
@@ -724,16 +724,27 @@ test('production deletion removes only the selected order and production mirror 
   }
 });
 
-test('pending row dismissal preserves payment recovery and other orders', async () => {
+test('pending order deletion permanently removes the checkout and preserves other orders', async () => {
   const database = fakeDatabase();
-  const checkout = pendingOrder('order_dismiss');
-  database.seed('pendingOrders', 'order_dismiss', checkout);
+  const checkout = pendingOrder('order_delete_pending');
+  database.seed('pendingOrders', 'order_delete_pending', checkout);
   database.seed('pendingOrders', 'order_other', pendingOrder('order_other'));
-  await dismissPendingOrder(database, 'order_dismiss', 'admin_fixture');
-  assert.equal(database.read('pendingOrders', 'order_dismiss').adminHiddenBy, 'admin_fixture');
-  assert.ok(database.read('pendingOrders', 'order_dismiss').adminHiddenAt);
+  await deletePendingOrder(database, 'order_delete_pending');
+  assert.equal(database.read('pendingOrders', 'order_delete_pending'), undefined);
   assert.deepEqual(database.read('pendingOrders', 'order_other'), pendingOrder('order_other'));
   assert.equal(database.count('orders'), 0);
-  await assert.rejects(dismissPendingOrder(database, 'order_dismiss', 'admin_fixture'), { statusCode: 409 });
-  await assert.rejects(dismissPendingOrder(database, 'order_missing', 'admin_fixture'), { statusCode: 404 });
+  await assert.rejects(deletePendingOrder(database, 'order_delete_pending'), { statusCode: 404 });
+  await assert.rejects(deletePendingOrder(database, 'order_missing'), { statusCode: 404 });
+});
+
+test('pending order deletion refuses records with a captured payment or review flag', async () => {
+  const database = fakeDatabase();
+  const captured = { ...pendingOrder('order_captured'), paymentStatus: 'captured' };
+  const review = { ...pendingOrder('order_review'), recoveryIssue: 'amount_mismatch' };
+  database.seed('pendingOrders', 'order_captured', captured);
+  database.seed('pendingOrders', 'order_review', review);
+  await assert.rejects(deletePendingOrder(database, 'order_captured'), { statusCode: 409 });
+  await assert.rejects(deletePendingOrder(database, 'order_review'), { statusCode: 409 });
+  assert.deepEqual(database.read('pendingOrders', 'order_captured'), captured);
+  assert.deepEqual(database.read('pendingOrders', 'order_review'), review);
 });
