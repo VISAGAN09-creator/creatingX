@@ -7,6 +7,7 @@ import type { CustomerSession } from '../hooks/useCustomerAuth';
 import type { AdminOrder } from '../lib/adminApi';
 import { formatPrice } from '../utils/format';
 import { SmartImage } from './SmartImage';
+import { MinimalAuthPage } from './ui/minimal-auth-page';
 import '../styles/customer-account.css';
 
 function destination() {
@@ -57,6 +58,7 @@ function Login({ session }: { session: CustomerSession }) {
   const [email, setEmail] = useState(storedOtp?.email || '');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(Boolean(storedOtp));
+  const [showMethods, setShowMethods] = useState(!storedOtp);
   const [until, setUntil] = useState(storedOtp?.sentAt + 60000 || 0);
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false);
@@ -103,13 +105,14 @@ function Login({ session }: { session: CustomerSession }) {
       if (cause instanceof FirebaseError && cause.code === 'auth/account-exists-with-different-credential') {
         const credential = GoogleAuthProvider.credentialFromError(cause);
         const address = String(cause.customData?.email || '').toLowerCase();
-        if (credential && address) { pending.current = { email: address, credential }; setEmail(address); setSent(false); sessionStorage.removeItem(OTP_PENDING_KEY); }
+        if (credential && address) { pending.current = { email: address, credential }; setEmail(address); setSent(false); setShowMethods(false); sessionStorage.removeItem(OTP_PENDING_KEY); }
         setError('Verify this email with a code to securely connect Google to your account.');
       } else if (cause instanceof FirebaseError && ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(cause.code)) {
         setError('Google sign in was cancelled. You can try again.');
       } else { setError('Google sign in could not finish. Allow popups or use an email code.'); }
     } finally { setBusy(false); }
   }
+  if (showMethods) return <MinimalAuthPage busy={busy} error={error} onGoogle={() => void google()} onEmail={() => { setError(''); setShowMethods(false); }} />;
   return <section className="customer-account account-login"><h1>Your VARATAAA account</h1><p>Sign in to view your purchases and delivery updates.</p>
     <form onSubmit={sent ? verify : (event) => { event.preventDefault(); void send(); }} aria-busy={busy}>
       <label htmlFor="customer-email">Email address</label><input id="customer-email" type="email" autoComplete="email" required maxLength={254} value={email} disabled={busy || sent || Boolean(pending.current)} onChange={(event) => setEmail(event.target.value)} />
