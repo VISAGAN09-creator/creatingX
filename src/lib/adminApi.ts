@@ -32,6 +32,35 @@ export async function verifyAdminSession(idToken: string): Promise<void> {
   }
 }
 
+export type HeroContent = {
+  heroLabel: string;
+  heroHeadline: string;
+  heroDescription: string;
+  heroCtaText: string;
+  heroCtaUrl: string;
+  heroVideo: HeroAsset | null;
+  heroPoster: HeroAsset | null;
+};
+
+export type HeroAsset = { storagePath: string; downloadUrl: string };
+
+export async function fetchHeroContent(signal?: AbortSignal): Promise<HeroContent> {
+  const { body } = await adminFetch('/admin/hero', { signal });
+  const result = body as { success?: boolean; content?: HeroContent; message?: string } | null;
+  if (!result?.success || !result.content) throw new Error(result?.message || 'Unable to load hero content.');
+  return result.content;
+}
+
+export async function saveHeroContent(content: HeroContent): Promise<HeroContent> {
+  const payload = { ...content };
+  if (!payload.heroVideo) delete (payload as Partial<HeroContent>).heroVideo;
+  if (!payload.heroPoster) delete (payload as Partial<HeroContent>).heroPoster;
+  const { body } = await adminFetch('/admin/hero', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  const result = body as { success?: boolean; content?: HeroContent; message?: string } | null;
+  if (!result?.success || !result.content) throw new Error(result?.message || 'Unable to save hero content.');
+  return result.content;
+}
+
 export type FulfillmentStatus = 'production' | 'out_for_delivery' | 'delivered';
 export type AdminOrderFilter = FulfillmentStatus | 'pending';
 

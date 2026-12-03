@@ -6,6 +6,7 @@ import {
 
 const initialState: WebsiteAssetLoadResult = {
   assets: {},
+  hero: {},
   error: null,
   missing: [],
 };
@@ -28,10 +29,12 @@ export function useWebsiteAssets() {
 
     load();
     window.addEventListener('online', load);
+    window.addEventListener('websiteAssetsUpdated', load);
 
     return () => {
       active = false;
       window.removeEventListener('online', load);
+      window.removeEventListener('websiteAssetsUpdated', load);
     };
   }, []);
 

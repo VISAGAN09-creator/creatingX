@@ -802,6 +802,86 @@ app.get('/api/admin/session', (req, res) => {
   return res.status(200).json({ success: true });
 });
 
+const DEFAULT_HERO_CONTENT = Object.freeze({
+  heroLabel: 'NEW COLLECTION 2026',
+  heroHeadline: 'COMING IN HOT 🌶',
+  heroDescription: 'Custom print t-shirts crafted for the bold & designs that redefine STREETWEAR.',
+  heroCtaText: 'EXPLORE LATEST DROP',
+  heroCtaUrl: '#latest-drop',
+});
+
+function heroContentFrom(data = {}) {
+  return {
+    ...Object.fromEntries(Object.entries(DEFAULT_HERO_CONTENT).map(([field, fallback]) => [
+    field,
+    typeof data[field] === 'string' && data[field].trim() ? data[field].trim() : fallback,
+    ])),
+    heroVideo: heroAssetFrom(data.heroVideo),
+    heroPoster: heroAssetFrom(data.heroPoster),
+  };
+}
+
+function heroAssetFrom(value) {
+  if (typeof value === 'string') {
+    return /^https:\/\//.test(value) ? { downloadUrl: value } : { storagePath: value };
+  }
+  if (!value || typeof value !== 'object') return null;
+  const storagePath = typeof value.storagePath === 'string' ? value.storagePath.trim() : '';
+  const downloadUrl = typeof value.downloadUrl === 'string' ? value.downloadUrl.trim() : '';
+  return storagePath || downloadUrl ? { ...(storagePath ? { storagePath } : {}), ...(downloadUrl ? { downloadUrl } : {}) } : null;
+}
+
+function validHeroAsset(value, kind) {
+  const asset = heroAssetFrom(value);
+  if (!asset?.storagePath || !asset.downloadUrl) return null;
+  const pathPattern = kind === 'video' ? /^website\/hero-video-[0-9]+\.mp4$/ : /^website\/hero-poster-[0-9]+\.(jpg|jpeg|png|webp)$/;
+  if (!pathPattern.test(asset.storagePath) || !/^https:\/\/firebasestorage\.googleapis\.com\//.test(asset.downloadUrl)) return null;
+  return asset;
+}
+
+function validHeroDestination(value) {
+  return typeof value === 'string' && value.length <= 500
+    && (/^#[A-Za-z0-9_-]+$/.test(value) || /^\/(?!\/)/.test(value) || /^https:\/\/[^\s]+$/.test(value));
+}
+
+app.get('/api/admin/hero', async (req, res) => {
+  if (!db) return res.status(503).json({ success: false, message: 'Hero content is unavailable because the database is not configured.' });
+  try {
+    const snapshot = await db.collection('assets').doc('website').get();
+    return res.status(200).json({ success: true, content: heroContentFrom(snapshot.exists ? snapshot.data() : {}) });
+  } catch (error) {
+    console.error('[Admin Hero] Failed to load hero content:', error.message);
+    return res.status(500).json({ success: false, message: 'Unable to load hero content.' });
+  }
+});
+
+app.put('/api/admin/hero', async (req, res) => {
+  if (!db) return res.status(503).json({ success: false, message: 'Hero content is unavailable because the database is not configured.' });
+  const content = {};
+  for (const field of Object.keys(DEFAULT_HERO_CONTENT)) {
+    const value = typeof req.body?.[field] === 'string' ? req.body[field].trim() : '';
+    const maxLength = field === 'heroDescription' || field === 'heroCtaUrl' ? 500 : 160;
+    if (!value || value.length > maxLength) return res.status(400).json({ success: false, message: `Enter a valid ${field}.` });
+    content[field] = value;
+  }
+  if (!validHeroDestination(content.heroCtaUrl)) return res.status(400).json({ success: false, message: 'CTA destination must be a hash, site-relative path, or HTTPS URL.' });
+  for (const [field, kind] of [['heroVideo', 'video'], ['heroPoster', 'poster']]) {
+    if (req.body?.[field] != null && !validHeroAsset(req.body[field], kind)) {
+      return res.status(400).json({ success: false, message: `The ${field} upload is invalid.` });
+    }
+    if (req.body?.[field] != null) content[field] = heroAssetFrom(req.body[field]);
+  }
+  try {
+    const reference = db.collection('assets').doc('website');
+    await reference.set({ ...content, updatedAt: new Date().toISOString(), updatedBy: req.adminUser.uid }, { merge: true });
+    const snapshot = await reference.get();
+    return res.status(200).json({ success: true, content: heroContentFrom(snapshot.data()) });
+  } catch (error) {
+    console.error('[Admin Hero] Failed to save hero content:', error.message);
+    return res.status(500).json({ success: false, message: 'Unable to save hero content.' });
+  }
+});
+
 /**
  * Create a server-authoritative in-person order. This never calls an online gateway;
  * it uses the same transaction that allocates stock for verified online orders.

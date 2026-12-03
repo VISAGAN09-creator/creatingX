@@ -11,6 +11,7 @@ import { Label } from './ui/label';
 import { AdminOrders } from './AdminOrders';
 import { InventoryManagement } from './InventoryManagement';
 import { ProductCreation } from './ProductCreation';
+import { HeroManagement } from './HeroManagement';
 
 type AdminPortalProps = { onExit: () => void };
 
@@ -23,7 +24,7 @@ export function AdminPortal({ onExit }: AdminPortalProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [serverAccess, setServerAccess] = useState<'idle' | 'checking' | 'allowed' | 'denied'>('idle');
-  const [adminPage, setAdminPage] = useState<'orders' | 'inventory' | 'create'>('orders');
+  const [adminPage, setAdminPage] = useState<'orders' | 'inventory' | 'create' | 'hero'>('orders');
 
   const [retryAt, setRetryAt] = useState(0);
   useEffect(() => {
@@ -107,10 +108,11 @@ export function AdminPortal({ onExit }: AdminPortalProps) {
   }
 
   if (status === 'authorized' && serverAccess === 'allowed' && user) {
-    const screen = adminPage === 'create' ? <ProductCreation adminEmail={user.email} onSignOut={handleSignOut} onExit={onExit} onOpenInventory={() => setAdminPage('inventory')} onOpenOrders={() => setAdminPage('orders')} />
+    const screen = adminPage === 'hero' ? <HeroManagement adminEmail={user.email} onSignOut={handleSignOut} onExit={onExit} onOpenOrders={() => setAdminPage('orders')} onOpenInventory={() => setAdminPage('inventory')} onOpenCreate={() => setAdminPage('create')} />
+      : adminPage === 'create' ? <ProductCreation adminEmail={user.email} onSignOut={handleSignOut} onExit={onExit} onOpenInventory={() => setAdminPage('inventory')} onOpenOrders={() => setAdminPage('orders')} />
       : adminPage === 'inventory'
-      ? <InventoryManagement adminEmail={user.email} onSignOut={handleSignOut} onExit={onExit} onOpenOrders={() => setAdminPage('orders')} onOpenCreate={() => setAdminPage('create')} />
-      : <AdminOrders adminEmail={user.email} onSignOut={handleSignOut} onExit={onExit} onOpenInventory={() => setAdminPage('inventory')} />;
+      ? <InventoryManagement adminEmail={user.email} onSignOut={handleSignOut} onExit={onExit} onOpenOrders={() => setAdminPage('orders')} onOpenCreate={() => setAdminPage('create')} onOpenHero={() => setAdminPage('hero')} />
+      : <AdminOrders adminEmail={user.email} onSignOut={handleSignOut} onExit={onExit} onOpenInventory={() => setAdminPage('inventory')} onOpenHero={() => setAdminPage('hero')} />;
     return <>{screen}{waiting > 0 && <p role="status" className="fixed bottom-4 left-4 z-[150] rounded bg-zinc-900 p-3 text-white">
       Limited operation available again in {waiting} seconds.
     </p>}</>;

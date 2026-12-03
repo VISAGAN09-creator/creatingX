@@ -22,6 +22,7 @@ type AdminOrdersProps = {
   onSignOut: () => Promise<void>;
   onExit: () => void;
   onOpenInventory: () => void;
+  onOpenHero: () => void;
 };
 
 const statusLabels: Record<FulfillmentStatus, string> = {
@@ -69,7 +70,7 @@ function downloadOrdersCsv(orders: AdminOrder[]) {
   URL.revokeObjectURL(url);
 }
 
-export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: AdminOrdersProps) {
+export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory, onOpenHero }: AdminOrdersProps) {
   const [filter, setFilter] = useState<AdminOrderFilter>('production');
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [pending, setPending] = useState<Record<string, FulfillmentStatus>>({});
@@ -310,7 +311,7 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory }: 
           <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500">
               <ShieldCheck size={15} aria-hidden="true" /> VARATAAA administration
             </div>
-          <nav aria-label="Administration"><button type="button" onClick={onOpenInventory} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Inventory</button>
+          <nav aria-label="Administration"><button type="button" onClick={onOpenHero} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Hero Section</button><button type="button" onClick={onOpenInventory} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Inventory</button>
             <button type="button" onClick={onExit} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Storefront</button>
             <button type="button" onClick={() => void onSignOut()} className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">
               <LogOut size={15} aria-hidden="true" /> Sign out

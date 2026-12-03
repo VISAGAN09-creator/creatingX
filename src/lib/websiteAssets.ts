@@ -5,9 +5,11 @@ import { db, storage } from './firebase';
 export type WebsiteAssetKey = 'logo' | 'sale' | 'heroVideo' | 'heroPoster';
 
 export type WebsiteAssets = Partial<Record<WebsiteAssetKey, string>>;
+export type HeroCopy = Partial<Record<'heroLabel' | 'heroHeadline' | 'heroDescription' | 'heroCtaText' | 'heroCtaUrl', string>>;
 
 export type WebsiteAssetLoadResult = {
   assets: WebsiteAssets;
+  hero: HeroCopy;
   error: string | null;
   missing: WebsiteAssetKey[];
 };
@@ -15,6 +17,13 @@ export type WebsiteAssetLoadResult = {
 const websiteAssetKeys: WebsiteAssetKey[] = ['logo', 'sale', 'heroVideo', 'heroPoster'];
 const websiteAssetsDocument = doc(db, 'assets', 'website');
 const websiteLogoSessionKey = 'metalflux.website-assets.logo-url';
+const defaultHeroCopy: Required<HeroCopy> = {
+  heroLabel: 'New Collection 2026',
+  heroHeadline: 'COMING IN HOT🌶️',
+  heroDescription: 'Custom print t-shirts crafted for the bold & designs that redefine STREETWEAR.',
+  heroCtaText: 'Explore Latest Drop',
+  heroCtaUrl: '#latest-drop',
+};
 
 let websiteAssetsPromise: Promise<WebsiteAssetLoadResult> | null = null;
 
@@ -64,6 +73,10 @@ export function clearCachedWebsiteLogoUrl(failedUrl?: string): void {
   }
 }
 
+export function invalidateWebsiteAssets(): void {
+  websiteAssetsPromise = null;
+}
+
 function storagePathFrom(value: unknown): string | null {
   const candidate =
     typeof value === 'string'
@@ -78,20 +91,33 @@ function storagePathFrom(value: unknown): string | null {
   return path || null;
 }
 
+function directDownloadUrlFrom(value: unknown): string | null {
+  if (!value || typeof value !== 'object' || !('downloadUrl' in value)) return null;
+  const candidate = (value as { downloadUrl?: unknown }).downloadUrl;
+  return typeof candidate === 'string' ? validAssetUrl(candidate) : null;
+}
+
 async function getWebsiteAssets(): Promise<WebsiteAssetLoadResult> {
   try {
     const snapshot = await getDoc(websiteAssetsDocument);
     if (!snapshot.exists()) {
       return {
         assets: {},
+        hero: {},
         error: 'Website asset configuration is unavailable.',
         missing: [...websiteAssetKeys],
       };
     }
 
     const data = snapshot.data();
+    const hero = Object.fromEntries(Object.entries(defaultHeroCopy).map(([key, fallback]) => [
+      key,
+      typeof data[key] === 'string' && data[key].trim() ? data[key].trim() : fallback,
+    ])) as Required<HeroCopy>;
     const resolvedAssets = await Promise.all(
       websiteAssetKeys.map(async (key) => {
+        const directUrl = directDownloadUrlFrom(data[key]);
+        if (directUrl) return { key, url: directUrl };
         const storagePath = storagePathFrom(data[key]);
         if (!storagePath) return { key, url: null };
 
@@ -115,12 +141,14 @@ async function getWebsiteAssets(): Promise<WebsiteAssetLoadResult> {
 
     return {
       assets,
+      hero,
       error: missing.length ? 'One or more website assets could not be loaded.' : null,
       missing,
     };
   } catch {
     return {
       assets: {},
+      hero: {},
       error: 'Website asset configuration could not be loaded.',
       missing: [...websiteAssetKeys],
     };

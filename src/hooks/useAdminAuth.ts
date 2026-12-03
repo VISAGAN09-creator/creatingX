@@ -37,7 +37,7 @@ export function useAdminAuth() {
       }
 
       try {
-        const token = await nextUser.getIdTokenResult();
+        const token = await nextUser.getIdTokenResult(true);
         setUser(nextUser);
         setStatus(token.claims.admin === true ? 'authorized' : 'unauthorized');
       } catch {

@@ -6,6 +6,14 @@ import { scrollToHash } from '../utils/scroll';
 import { MagneticAnchor } from './Magnetic';
 import type { Product } from '../types';
 
+const defaultHeroCopy = {
+  heroLabel: 'New Collection 2026',
+  heroHeadline: 'COMING IN HOT🌶️',
+  heroDescription: 'Custom print t-shirts crafted for the bold & designs that redefine STREETWEAR.',
+  heroCtaText: 'Explore Latest Drop',
+  heroCtaUrl: '#latest-drop',
+};
+
 function shouldPreferStillHero() {
   if (typeof window === 'undefined') return false;
 
@@ -23,12 +31,21 @@ function shouldPreferStillHero() {
 export function Hero({
   products = [],
   onOpenProduct,
+  previewContent,
+  previewVideo,
+  previewPoster,
 }: {
   products?: Product[];
   onOpenProduct?: (product: Product) => void;
+  previewContent?: Partial<typeof defaultHeroCopy>;
+  previewVideo?: string | null;
+  previewPoster?: string | null;
 }) {
   const shouldReduceMotion = useReducedMotion();
-  const { assets } = useWebsiteAssets();
+  const { assets, hero } = useWebsiteAssets();
+  const copy = { ...defaultHeroCopy, ...hero, ...previewContent };
+  const heroVideo = previewVideo === undefined ? assets.heroVideo : previewVideo;
+  const heroPoster = previewPoster === undefined ? assets.heroPoster : previewPoster;
   const [videoFailed, setVideoFailed] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
@@ -41,12 +58,12 @@ export function Hero({
   useEffect(() => {
     setVideoFailed(false);
     setVideoReady(false);
-  }, [assets.heroVideo]);
-  useEffect(() => setPosterFailed(false), [assets.heroPoster]);
+  }, [heroVideo]);
+  useEffect(() => setPosterFailed(false), [heroPoster]);
   useEffect(() => setSaleFailed(false), [assets.sale]);
 
-  const showVideo = Boolean(assets.heroVideo) && !videoFailed && !shouldReduceMotion && !preferStillHero;
-  const showPoster = Boolean(assets.heroPoster) && !posterFailed;
+  const showVideo = Boolean(heroVideo) && !videoFailed && !shouldReduceMotion && !preferStillHero;
+  const showPoster = Boolean(heroPoster) && !posterFailed;
 
   useEffect(() => {
     if (!showVideo) return undefined;
@@ -78,7 +95,7 @@ export function Hero({
       active = false;
       video.removeEventListener('canplay', attemptPlayback);
     };
-  }, [showVideo, assets.heroVideo]);
+  }, [showVideo, heroVideo]);
 
   const heroProducts = (products ?? [])
     .filter((p) => p.hero?.toLowerCase() === 'yes')
@@ -108,7 +125,7 @@ export function Hero({
       <div className="absolute inset-0 z-0">
         {showPoster && (
           <img
-            src={assets.heroPoster}
+            src={heroPoster || undefined}
             alt="VARATAAA editorial campaign"
             className="absolute inset-0 h-full w-full object-cover"
             loading="eager"
@@ -124,12 +141,12 @@ export function Hero({
             loop
             playsInline
             preload="metadata"
-            poster={assets.heroPoster}
+            poster={heroPoster || undefined}
             aria-hidden="true"
             onPlaying={() => setVideoReady(true)}
             onError={() => setVideoFailed(true)}
           >
-            <source src={assets.heroVideo} type="video/mp4" />
+            <source src={heroVideo || undefined} type="video/mp4" />
           </video>
         )}
         <div className="absolute inset-0 bg-black/65" />
@@ -222,27 +239,29 @@ export function Hero({
         >
           <div className="mb-6 flex items-center justify-center gap-3 text-xs font-semibold uppercase tracking-[0.2em] text-metal-mid">
             <span className="h-px w-10 bg-metal-mid" />
-            New Collection 2026
+            {copy.heroLabel}
             <span className="h-px w-10 bg-metal-mid" />
           </div>
           
           <h1 className="mb-8 font-display text-5xl font-extrabold leading-[0.95] tracking-normal text-[#ff2b2b] sm:text-7xl lg:text-8xl xl:text-[7.5rem]">
-            COMING IN HOT🌶️
+            {copy.heroHeadline}
           </h1>
           <p className="mb-10 max-w-[600px] text-base font-light leading-7 text-metal-light sm:text-lg">
-            Custom print t-shirts crafted for the bold & designs that redefine STREETWEAR.
+            {copy.heroDescription}
           </p>
           <MagneticAnchor
-            href="#latest-drop"
+            href={copy.heroCtaUrl}
             onClick={(event) => {
-              event.preventDefault();
-              scrollToHash('#latest-drop');
+              if (copy.heroCtaUrl.startsWith('#')) {
+                event.preventDefault();
+                scrollToHash(copy.heroCtaUrl);
+              }
             }}
             className={`liquid-metal metal-sheen min-h-14 items-center gap-4 bg-white px-8 py-4 text-sm font-semibold uppercase tracking-[0.05em] text-black shadow-none transition-shadow duration-300 hover:shadow-metal sm:px-10 ${
               heroProducts.length > 0 ? 'hidden sm:inline-flex' : 'inline-flex'
             }`}
           >
-            Explore Latest Drop
+            {copy.heroCtaText}
             <ArrowRight size={20} strokeWidth={2} />
           </MagneticAnchor>
         </motion.div>

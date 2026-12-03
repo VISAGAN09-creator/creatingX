@@ -57,6 +57,8 @@ test('admin mutations reject unauthenticated requests before reaching Firestore'
       ['DELETE', '/api/admin/products/products/example'],
       ['DELETE', '/api/admin/orders/example'],
       ['DELETE', '/api/admin/pending-fulfillment/example'],
+      ['GET', '/api/admin/hero'],
+      ['PUT', '/api/admin/hero'],
     ]) {
       const response = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, ...(method === 'POST' ? { body: JSON.stringify({ name: 'Example' }) } : {}) });
       assert.equal(response.status, 401);
