@@ -634,19 +634,25 @@ test('out-for-delivery notification is claimed once per production transition an
   const id = 'order_delivery';
   database.seed('orders', id, {
     ...pendingOrder(id), status: 'paid', fulfillmentStatus: 'production',
+    items: [
+      { name: 'First Tee', price: 700, quantity: 1, image: 'https://images.example/first.jpg' },
+      { name: 'Second Tee', price: 400, quantity: 2, image: 'https://images.example/second.jpg' },
+    ], pricing: { total: 1500 },
     customer: { name: 'Delivery Buyer', email: 'buyer@example.invalid' },
   });
   let sends = 0;
+  let deliveredMessage;
   const transporter = { async sendMail(message) {
     sends++;
     assert.equal(message.subject, 'Your VARATAAA Order Is Out for Delivery! 🚚');
     assert.match(message.html, /Your order is out for delivery/);
     assert.match(message.text, /Delivery Address: 1, Dummy address, Delhi, Delhi, 110001, IN/);
     if (sends === 1) throw Object.assign(new Error('temporary rejection'), { responseCode: 451 });
+    deliveredMessage = message;
     return { messageId: 'delivery-' + sends };
   } };
 
-  const transition = await transitionOrderFulfillment(id, 'out_for_delivery', 'admin_fixture', database);
+  const transition = await transitionOrderFulfillment(id, 'out_for_delivery', 'admin_fixture', database, 'TRACK-123ABC');
   assert.equal(transition.previousStatus, 'production');
   assert.equal(transition.outForDeliveryEmailQueued, true);
   assert.equal(database.read('orders', id).fulfillmentStatus, 'out_for_delivery');
@@ -663,9 +669,17 @@ test('out-for-delivery notification is claimed once per production transition an
     sendOutForDeliveryEmail(id, { db: database, transporter }),
   ]);
   assert.equal(sends, 2);
+  assert.match(deliveredMessage.html, /<strong>Order ID:<\/strong> order_delivery<br><strong>Tracking ID:<\/strong> <span[^>]*>TRACK-123ABC/);
+  assert.match(deliveredMessage.html, /https:\/\/images\.example\/first\.jpg/);
+  assert.match(deliveredMessage.html, /https:\/\/images\.example\/second\.jpg/);
+  assert.match(deliveredMessage.html, /First Tee/);
+  assert.match(deliveredMessage.html, /Second Tee/);
+  assert.match(deliveredMessage.html, /href="https:\/\/franchexpress\.com\/courier-tracking\/" target="_blank"/);
+  assert.match(deliveredMessage.html, /Courier Partner:<\/strong> FranchExpress/);
+  assert.match(deliveredMessage.html, /Delivery address:<\/strong><br>1, Dummy address, Delhi, Delhi, 110001, IN/);
   assert.equal(database.read('orders', id).outForDeliveryEmail.status, 'sent');
 
-  const refresh = await transitionOrderFulfillment(id, 'out_for_delivery', 'admin_fixture', database);
+  const refresh = await transitionOrderFulfillment(id, 'out_for_delivery', 'admin_fixture', database, 'TRACK-123ABC');
   assert.equal(refresh.outForDeliveryEmailQueued, false);
   await sendOutForDeliveryEmail(id, { db: database, transporter });
   assert.equal(sends, 2);
@@ -685,11 +699,21 @@ test('out-for-delivery notification records a skipped delivery without reverting
   const database = fakeDatabase();
   const id = 'order_delivery_missing_email';
   database.seed('orders', id, { ...pendingOrder(id), status: 'paid', fulfillmentStatus: 'production', customer: { name: 'No Email' } });
-  await transitionOrderFulfillment(id, 'out_for_delivery', 'admin_fixture', database);
+  await transitionOrderFulfillment(id, 'out_for_delivery', 'admin_fixture', database, 'TRACK-123ABC');
   const result = await sendOutForDeliveryEmail(id, { db: database, transporter: { sendMail: async () => assert.fail('invalid recipient must not send') } });
   assert.equal(result.status, 'skipped');
   assert.equal(database.read('orders', id).fulfillmentStatus, 'out_for_delivery');
   assert.equal(database.read('orders', id).outForDeliveryEmail.reason, 'missing_or_invalid_recipient');
+});
+
+test('production cannot transition to out for delivery without a trimmed tracking reference', async () => {
+  const database = fakeDatabase();
+  const id = 'order_delivery_tracking_required';
+  database.seed('orders', id, { ...pendingOrder(id), status: 'paid', fulfillmentStatus: 'production' });
+  await assert.rejects(transitionOrderFulfillment(id, 'out_for_delivery', 'admin_fixture', database, '  '), { code: 'tracking-required' });
+  assert.equal(database.read('orders', id).fulfillmentStatus, 'production');
+  const saved = await transitionOrderFulfillment(id, 'out_for_delivery', 'admin_fixture', database, '  004A-X  ');
+  assert.equal(saved.order.trackingId, '004A-X');
 });
 
 

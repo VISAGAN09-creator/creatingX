@@ -86,6 +86,7 @@ export type AdminOrder = {
   paymentStatus: string | null;
   orderType?: 'walk-in' | string;
   fulfillmentStatus: FulfillmentStatus;
+  trackingId?: string;
   createdAt: string | null;
   isPending?: boolean;
   canResendEmail?: boolean;
@@ -233,7 +234,7 @@ export async function deletePendingOrder(orderId: string): Promise<void> {
 }
 
 export async function saveFulfillmentStatuses(
-  updates: Array<{ orderId: string; fulfillmentStatus: FulfillmentStatus }>,
+  updates: Array<{ orderId: string; fulfillmentStatus: FulfillmentStatus; trackingId?: string }>,
 ): Promise<FulfillmentSaveResult> {
   const { body } = await adminFetch('/admin/orders/fulfillment-status', {
     method: 'POST',
