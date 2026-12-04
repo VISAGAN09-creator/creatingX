@@ -1,5 +1,6 @@
 // Razorpay server adapter. All calls requiring the key secret remain here.
 const crypto = require('node:crypto');
+const brand = require('../brand.cjs');
 
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID;
 const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET;
@@ -56,7 +57,7 @@ async function createOrder({ amount, currency = 'INR', receipt, items }) {
     body: JSON.stringify({
       amount: amountInPaise,
       currency,
-      receipt: String(receipt || `varataaa_${Date.now()}`).slice(0, 40),
+      receipt: String(receipt || `${brand.receiptPrefix}${Date.now()}`).slice(0, 40),
       notes: { item_count: String(Array.isArray(items) ? items.length : 0) },
     }),
   });

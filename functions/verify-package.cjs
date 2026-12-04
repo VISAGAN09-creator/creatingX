@@ -4,13 +4,23 @@ const os = require('node:os');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
-for (const file of ['server.cjs', 'customer-auth.cjs', 'shipping.cjs', 'shipping-rates.json', 'gateway/index.cjs', 'gateway/razorpay.cjs']) {
+const brandId = process.env.BRAND;
+assert.ok(brandId, 'Set BRAND before verifying the Functions package.');
+assert.match(brandId, /^[a-z0-9_][a-z0-9_-]*$/, `Invalid BRAND "${brandId}".`);
+const sourceBrand = path.join(root, 'brands', brandId, 'brand.json');
+assert.ok(fs.existsSync(sourceBrand), `Unknown BRAND "${brandId}".`);
+for (const file of ['server.cjs', 'brand.cjs', 'customer-auth.cjs', 'shipping.cjs', 'shipping-rates.json', 'gateway/index.cjs', 'gateway/razorpay.cjs']) {
   assert.deepEqual(
     fs.readFileSync(path.join(__dirname, file)),
     fs.readFileSync(path.join(root, file)),
     `Functions package is stale: ${file}. Run copy-server before deployment.`,
   );
 }
+assert.deepEqual(
+  fs.readFileSync(path.join(__dirname, 'brand.json')),
+  fs.readFileSync(sourceBrand),
+  `Functions brand is stale for ${brandId}. Run copy-server before deployment.`,
+);
 
 // Load the packaged app without local credentials or external requests.
 const originalCwd = process.cwd();

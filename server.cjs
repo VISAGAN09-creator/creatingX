@@ -5,6 +5,7 @@ const helmet = require('helmet');
 const crypto = require('node:crypto');
 require('dotenv').config();
 const admin = require('firebase-admin');
+const brand = require('./brand.cjs');
 const gateway = require('./gateway/index.cjs');
 
 let db = null;
@@ -231,16 +232,17 @@ app.use(cors({
 }));
 // Razorpay signs the exact webhook bytes. Parse this route as a Buffer before
 // the JSON middleware; the handler verifies the signature before decoding it.
-app.use(['/api/razorpay-webhook', '/varataaa/api/razorpay-webhook'], express.raw({ type: 'application/json', limit: '100kb' }));
+const mountedBasePath = brand.basePath === '/' ? '' : brand.basePath;
+app.use(['/api/razorpay-webhook', ...(mountedBasePath ? [`${mountedBasePath}/api/razorpay-webhook`] : [])], express.raw({ type: 'application/json', limit: '100kb' }));
 app.use(express.json({ limit: '100kb' }));
 
-// The storefront is also served behind a /varataaa reverse-proxy mount. The
+// The storefront may also be served behind a brand-specific reverse-proxy mount. The
 // Firebase Hosting rewrite forwards that mounted path unchanged to this
 // function, while the application routes are defined under /api. Normalize
 // the prefix before rate limiting and route matching so both public URLs share
 // the same authentication and handlers.
 app.use((req, res, next) => {
-  req.url = req.url.replace(/^\/varataaa(?=\/|$)/, '');
+  if (mountedBasePath) req.url = req.url.replace(new RegExp(`^${mountedBasePath}(?=/|$)`), '');
   next();
 });
 
@@ -2066,15 +2068,19 @@ function orderConfirmationMessage(orderId, order, logoUrl = null) {
   }).join('\n');
   const total = formatter.format(Number(order?.pricing?.total) || 0);
   const customerName = escapeHtml(order?.customer?.firstName || order?.customer?.name || 'Customer');
+  const supportEmails = brand.id === 'varataaa' ? `handle2227@gmail.com or ${brand.email}` : brand.email;
+  const supportHtml = brand.id === 'varataaa'
+    ? `<a href="mailto:handle2227@gmail.com" style="color:#171717;">handle2227@gmail.com</a> or <a href="mailto:${escapeHtml(brand.email)}" style="color:#171717;">${escapeHtml(brand.email)}</a>`
+    : `<a href="mailto:${escapeHtml(brand.email)}" style="color:#171717;">${escapeHtml(brand.email)}</a>`;
   // Keep a real text wordmark visible below the optional image. Email clients
   // do not reliably render image alt text when remote images are blocked.
   const logo = typeof logoUrl === 'string' && /^https:\/\//i.test(logoUrl)
-    ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;"><tr><td align="center" style="padding:0;"><img src="${escapeHtml(logoUrl)}" alt="VARATAAA" width="180" style="display:block;width:180px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none;"></td></tr><tr><td align="center" style="padding:8px 0 0;font-family:Arial,sans-serif;font-size:12px;font-weight:700;letter-spacing:2px;color:#171717;">VARATAAA</td></tr></table>`
-    : '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;"><tr><td align="center" style="padding:0;font-family:Arial,sans-serif;font-size:26px;font-weight:700;letter-spacing:2px;color:#171717;">VARATAAA</td></tr></table>';
+    ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;"><tr><td align="center" style="padding:0;"><img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(brand.name)}" width="180" style="display:block;width:180px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none;"></td></tr><tr><td align="center" style="padding:8px 0 0;font-family:Arial,sans-serif;font-size:12px;font-weight:700;letter-spacing:2px;color:#171717;">${escapeHtml(brand.name)}</td></tr></table>`
+    : `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;"><tr><td align="center" style="padding:0;font-family:Arial,sans-serif;font-size:26px;font-weight:700;letter-spacing:2px;color:#171717;">${escapeHtml(brand.name)}</td></tr></table>`;
   return {
-    subject: `VARATAAA order confirmation — ${orderId}`,
-    text: `Hi ${order?.customer?.firstName || order?.customer?.name || 'Customer'},\n\nYour payment has been confirmed.\nOrder ID: ${orderId}\n\n${textItems}\n\nTotal paid: ${total}\nDispatch estimate: 7 Days to dispatch\n\nQuestions? handle2227@gmail.com or varataaah@gmail.com`,
-    html: `<div style="margin:0 auto;max-width:600px;padding:24px;font-family:Arial,sans-serif;color:#171717;"><div style="margin:0 0 18px;">${logo}</div><h2 style="margin:0 0 16px;font-size:20px;">Order confirmed</h2><p>Hi ${customerName},</p><p>Your payment has been confirmed. We are preparing your order.</p><p><strong>Order ID:</strong> ${escapeHtml(orderId)}</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:20px 0;">${itemRows}</table><p style="font-size:18px;"><strong>Total paid:</strong> ${total}</p><p><strong>Dispatch estimate:</strong> 7 Days to dispatch</p><p style="margin-top:32px;color:#555;font-size:13px;">Need help? Contact <a href="mailto:handle2227@gmail.com" style="color:#171717;">handle2227@gmail.com</a> or <a href="mailto:varataaah@gmail.com" style="color:#171717;">varataaah@gmail.com</a></p></div>`,
+    subject: `${brand.name} order confirmation — ${orderId}`,
+    text: `Hi ${order?.customer?.firstName || order?.customer?.name || 'Customer'},\n\nYour payment has been confirmed.\nOrder ID: ${orderId}\n\n${textItems}\n\nTotal paid: ${total}\nDispatch estimate: 7 Days to dispatch\n\nQuestions? ${supportEmails}`,
+    html: `<div style="margin:0 auto;max-width:600px;padding:24px;font-family:Arial,sans-serif;color:#171717;"><div style="margin:0 0 18px;">${logo}</div><h2 style="margin:0 0 16px;font-size:20px;">Order confirmed</h2><p>Hi ${customerName},</p><p>Your payment has been confirmed. We are preparing your order.</p><p><strong>Order ID:</strong> ${escapeHtml(orderId)}</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:20px 0;">${itemRows}</table><p style="font-size:18px;"><strong>Total paid:</strong> ${total}</p><p><strong>Dispatch estimate:</strong> 7 Days to dispatch</p><p style="margin-top:32px;color:#555;font-size:13px;">Need help? Contact ${supportHtml}</p></div>`,
   };
 }
 
@@ -2091,12 +2097,12 @@ function outForDeliveryMessage(orderId, order, logoUrl = null) {
     order?.shipping?.addressLine2 ?? order?.shipping?.apartment, order?.shipping?.city, order?.shipping?.state,
     order?.shipping?.pinCode, order?.shipping?.country].filter(Boolean).join(', ') || 'Delivery address unavailable';
   const logo = typeof logoUrl === 'string' && /^https:\/\//i.test(logoUrl)
-    ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;"><tr><td align="center"><img src="${escapeHtml(logoUrl)}" alt="VARATAAA" width="180" style="display:block;width:180px;max-width:100%;height:auto;border:0;"></td></tr><tr><td align="center" style="padding:8px 0 0;font-family:Arial,sans-serif;font-size:12px;font-weight:700;letter-spacing:2px;color:#171717;">VARATAAA</td></tr></table>`
-    : '<div style="text-align:center;font-family:Arial,sans-serif;font-size:26px;font-weight:700;letter-spacing:2px;color:#171717;">VARATAAA</div>';
+    ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;"><tr><td align="center"><img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(brand.name)}" width="180" style="display:block;width:180px;max-width:100%;height:auto;border:0;"></td></tr><tr><td align="center" style="padding:8px 0 0;font-family:Arial,sans-serif;font-size:12px;font-weight:700;letter-spacing:2px;color:#171717;">${escapeHtml(brand.name)}</td></tr></table>`
+    : `<div style="text-align:center;font-family:Arial,sans-serif;font-size:26px;font-weight:700;letter-spacing:2px;color:#171717;">${escapeHtml(brand.name)}</div>`;
   return {
-    subject: 'Your VARATAAA Order Is Out for Delivery! 🚚',
-    text: `Hi ${order?.customer?.firstName || order?.customer?.name || 'Customer'},\n\nGood news! Your VARATAAA order is now out for delivery.\n\nYour product is on its way and should reach you soon. We hope you enjoy your purchase!\n\nOrder Details\nOrder ID: ${orderId}\nProduct: ${productText}\nDelivery Address: ${address}\n\nThank you for shopping with VARATAAA.\n\nStay stylish. Stay different.\n\nTeam VARATAAA`,
-    html: `<div style="margin:0;background:#f4f4f4;padding:24px 12px;font-family:Arial,sans-serif;color:#171717;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-collapse:collapse;"><tr><td style="padding:32px 28px 16px;border-top:5px solid #171717;">${logo}</td></tr><tr><td style="padding:12px 28px 32px;"><h1 style="margin:0 0 20px;font-size:24px;line-height:1.25;">Your order is out for delivery</h1><p style="margin:0 0 14px;line-height:1.6;">Hi ${customerName},</p><p style="margin:0 0 14px;line-height:1.6;">Good news! Your VARATAAA order is now out for delivery.</p><p style="margin:0 0 24px;line-height:1.6;">Your product is on its way and should reach you soon. We hope you enjoy your purchase!</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;background:#f8f8f8;"><tr><td style="padding:18px;"><h2 style="margin:0 0 12px;font-size:16px;">Order details</h2><p style="margin:0 0 12px;font-size:13px;line-height:1.5;"><strong>Order ID:</strong> ${escapeHtml(orderId)}</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:13px;"><tr><th align="left" style="padding:0 0 8px;border-bottom:1px solid #d8d8d8;">Product</th><th align="right" style="padding:0 0 8px;border-bottom:1px solid #d8d8d8;">Quantity</th></tr>${productRows}</table><p style="margin:14px 0 0;font-size:13px;line-height:1.5;"><strong>Delivery address:</strong><br>${escapeHtml(address)}</p></td></tr></table><p style="margin:28px 0 0;line-height:1.6;">Thank you for shopping with VARATAAA.</p><p style="margin:20px 0 0;font-weight:700;line-height:1.6;">Stay stylish. Stay different.<br>Team VARATAAA</p></td></tr></table></div>`,
+    subject: `Your ${brand.name} Order Is Out for Delivery! 🚚`,
+    text: `Hi ${order?.customer?.firstName || order?.customer?.name || 'Customer'},\n\nGood news! Your ${brand.name} order is now out for delivery.\n\nYour product is on its way and should reach you soon. We hope you enjoy your purchase!\n\nOrder Details\nOrder ID: ${orderId}\nProduct: ${productText}\nDelivery Address: ${address}\n\nThank you for shopping with ${brand.name}.\n\nStay stylish. Stay different.\n\nTeam ${brand.name}`,
+    html: `<div style="margin:0;background:#f4f4f4;padding:24px 12px;font-family:Arial,sans-serif;color:#171717;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-collapse:collapse;"><tr><td style="padding:32px 28px 16px;border-top:5px solid #171717;">${logo}</td></tr><tr><td style="padding:12px 28px 32px;"><h1 style="margin:0 0 20px;font-size:24px;line-height:1.25;">Your order is out for delivery</h1><p style="margin:0 0 14px;line-height:1.6;">Hi ${customerName},</p><p style="margin:0 0 14px;line-height:1.6;">Good news! Your ${escapeHtml(brand.name)} order is now out for delivery.</p><p style="margin:0 0 24px;line-height:1.6;">Your product is on its way and should reach you soon. We hope you enjoy your purchase!</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;background:#f8f8f8;"><tr><td style="padding:18px;"><h2 style="margin:0 0 12px;font-size:16px;">Order details</h2><p style="margin:0 0 12px;font-size:13px;line-height:1.5;"><strong>Order ID:</strong> ${escapeHtml(orderId)}</p><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:13px;"><tr><th align="left" style="padding:0 0 8px;border-bottom:1px solid #d8d8d8;">Product</th><th align="right" style="padding:0 0 8px;border-bottom:1px solid #d8d8d8;">Quantity</th></tr>${productRows}</table><p style="margin:14px 0 0;font-size:13px;line-height:1.5;"><strong>Delivery address:</strong><br>${escapeHtml(address)}</p></td></tr></table><p style="margin:28px 0 0;line-height:1.6;">Thank you for shopping with ${escapeHtml(brand.name)}.</p><p style="margin:20px 0 0;font-weight:700;line-height:1.6;">Stay stylish. Stay different.<br>Team ${escapeHtml(brand.name)}</p></td></tr></table></div>`,
   };
 }
 
@@ -2191,8 +2197,8 @@ async function sendOrderEmail(orderId, dependencies, { statusField, message, lab
     }
     transporter = transporter || gmailTransporter;
     const logoUrl = await resolveWebsiteLogoUrl(database);
-    const email = message(orderId, claim.order, logoUrl);
-    const result = await transporter.sendMail({ from: process.env.GMAIL_USER || 'VARATAAA', to: claim.recipient, ...email });
+    const email = message(orderId, claim.order, logoUrl || brand.logoUrl);
+    const result = await transporter.sendMail({ from: process.env.GMAIL_USER || brand.name, to: claim.recipient, ...email });
     accepted = true;
     await finish({ status: 'sent', sentAt: new Date().toISOString(), messageId: result.messageId || null });
     return { status: 'sent' };

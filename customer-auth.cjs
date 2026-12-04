@@ -1,4 +1,5 @@
 const crypto = require('node:crypto');
+const brand = require('./brand.cjs');
 
 const TTL = 5 * 60 * 1000;
 const COOLDOWN = 60 * 1000;
@@ -59,8 +60,8 @@ function createCustomerAuth({ database, auth, sendMail, secret, timestamp, order
     });
     diagnostic('otp-record written', email);
     try {
-      await sendMail({ to: email, subject: 'Your VARATAAA verification code',
-        text: `Your VARATAAA verification code is ${code}. It expires in five minutes. Do not share this code. If you did not request it, ignore this email.` });
+      await sendMail({ to: email, subject: `Your ${brand.name} verification code`,
+        text: `Your ${brand.name} verification code is ${code}. It expires in five minutes. Do not share this code. If you did not request it, ignore this email.` });
     } catch (error) {
       logError(`[Customer Auth] send-code email delivery failed: ${diagnosticCode(error)}`);
       // An ambiguous SMTP failure must not leave a usable challenge behind.

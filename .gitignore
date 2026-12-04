@@ -18,6 +18,11 @@ security-audit/
 Payment possiblities
 functions/server.cjs
 functions/customer-auth.cjs
+functions/brand.cjs
+functions/brand.json
+functions/shipping.cjs
+functions/shipping-rates.json
+functions/shipping-policy.json
 functions/gateway/
 functions/.env
 functions/node_modules/

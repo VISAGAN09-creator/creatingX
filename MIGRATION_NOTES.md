@@ -78,3 +78,13 @@ Inventory source: `BRAND_REFERENCES.txt` plus case-insensitive searches for `VAR
 - Added a test for root and base-path payment API routes and updated test harness mocks for the injected brand object. No production behavior or security tests were weakened.
 - `npm run build`: passes. `npm test`: 101 passed, 0 failed, 1 skipped (browser fixture requires `CHROME_BIN`). Existing Vite Browserslist/chunk-size warnings remain.
 - No Firestore schemas, product loading, order data, rules, external services, or payment behavior were changed in this phase.
+
+## Phase 4 implementation and verification
+
+- Added root `brand.cjs` for the selected brand's id, name, email, logo filename/URL, receipt prefix, and base path. Functions packaging copies that module and the selected `brand.json`; `functions/brand.cjs` reads the packaged JSON. Its logo URL uses the Firebase Hosting default host derived from the public project ID, with `GCLOUD_PROJECT` as the runtime fallback, plus the brand base path and logo filename. The schema has no custom-domain field, so email images use `<projectId>.web.app`.
+- `functions/copy-server.js` now requires a valid, known `BRAND`, checks that brand file's id, packages it with server/auth/shipping/gateway sources, and writes `BRAND_ID` into generated `functions/.env` beside the validated CORS setting. It reads only `CORS_ALLOWED_ORIGINS` from the root environment file and never logs it.
+- Server email templates and customer OTP use brand name/email/logo; Razorpay adapter fallback receipt uses `receiptPrefix`; API mount normalization uses `basePath`. Existing VARATAAA email wording and sender fallback are preserved. Its older secondary contact remains only for VARATAAA, as documented in Phase 3.
+- Added generated Functions brand/shipping files to `.gitignore` and removed the tracked generated shipping copies from the index; the local copies remain available for packaging. Existing generated server/auth/gateway ignore rules remain.
+- `functions/verify-package.cjs` now checks the generated brand module and selected JSON against the source brand.
+- Verification: `npm test` passes (101 passed, 0 failed, 1 skipped); `npm run build` passes; `BRAND=varataaa` copy-server plus verify-package passes. The only Functions runtime warnings were missing local server credentials; no credentials were printed and no Firebase/Razorpay requests were made.
+- No functions were deployed and no Firebase/Razorpay secrets or data were changed.
