@@ -96,3 +96,13 @@ Inventory source: `BRAND_REFERENCES.txt` plus case-insensitive searches for `VAR
 - Scheduled recovery pages only this project's `pendingOrders` collection, checks the pending record's Razorpay order ID, and now skips provider orders whose `notes.brand` names another brand. It does not enumerate all Razorpay account orders.
 - Added tests for foreign-brand webhook no-write behavior, legacy webhook processing without a brand note, scheduled foreign-order skipping, and brand receipt prefix/notes.
 - Verification: focused payment security and amount tests pass (44 passed); `npm test` passes (105 passed, 0 failed, 1 skipped); `npm run build` passes. No Firestore order shape, inventory flow, signature validation, or event-claim behavior was changed for owned orders.
+
+## Phase 6 implementation and verification
+
+- Added `scripts/deploy.mjs` and `npm run deploy`. It validates the brand folder and Firebase alias, builds brands in sequence, deploys Hosting/Functions/Firestore rules/indexes/Storage to the matching alias, stops on the first failure, and summarizes the result. `--dry-run` only prints commands and does not build, write Firebase config, or deploy.
+- Firebase Hosting rewrites do not support environment variables. The deploy script writes a temporary Firebase config with both `/api/**` and the selected `<basePath>/api/**` rewrite, passes it with `--config`, then deletes it. The committed `firebase.json` is preserved.
+- `.firebaserc` retains the `default` project, adds the `varataaa` alias for the existing `ecommerce-f1448` project, and includes a valid JSON `_comment` example rather than a JSON comment, which could make the config invalid.
+- Added the `deploy-brands.yml` push-to-main workflow with a brand matrix, per-brand service-account secret names, tests, and the deploy script. The previous live Hosting merge workflow was switched to manual dispatch to prevent duplicate automatic Hosting deploys; disable `firebase-hosting-merge.yml` after the new workflow is verified. The PR preview workflow remains unchanged and does not deploy to the live channel.
+- Added an empty `firestore.indexes.json` manifest because the repo had no index file configured; it deploys no indexes and does not change Firestore data or query behavior.
+- Added `docs/NEW_BRAND.md` with the requested Firebase, configuration, secrets, admin, Razorpay, and test-order steps.
+- Local verification: the deploy config/dry-run tests pass (2 passed); `.firebaserc`, `firebase.json`, and the index manifest parse as valid JSON; `npm run deploy -- varataaa --dry-run` and `npm run deploy -- all --dry-run` print expected per-brand commands. No Firebase CLI deployment was run. Workflow execution and CI secrets remain unverified locally.

@@ -1,5 +1,7 @@
 {
   "projects": {
-    "default": "ecommerce-f1448"
-  }
+    "default": "ecommerce-f1448",
+    "varataaa": "ecommerce-f1448"
+  },
+  "_comment": "Next brand example: add \"metalflux\": \"<real Firebase project ID>\" under projects after creating that project."
 }

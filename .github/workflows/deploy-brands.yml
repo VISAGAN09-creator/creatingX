@@ -1,0 +1,39 @@
+name: Deploy brand sites
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - brand: varataaa
+            service_account_secret: FIREBASE_SA_VARATAAA
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm install --global firebase-tools
+      - name: Prepare Firebase credentials
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets[matrix.service_account_secret] }}
+        run: |
+          test -n "$FIREBASE_SERVICE_ACCOUNT_JSON"
+          node -e "require('node:fs').writeFileSync(process.env.RUNNER_TEMP + '/firebase-service-account.json', process.env.FIREBASE_SERVICE_ACCOUNT_JSON, { mode: 0o600 })"
+      - name: Build and deploy ${{ matrix.brand }}
+        env:
+          BRAND: ${{ matrix.brand }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
+        run: npm run deploy -- "${{ matrix.brand }}"
+      - name: Remove Firebase credentials
+        if: always()
+        run: node -e "require('node:fs').rmSync(process.env.RUNNER_TEMP + '/firebase-service-account.json', { force: true })"
