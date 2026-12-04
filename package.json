@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "dev:brand": "cross-env vite",
+    "build:brand": "cross-env tsc -b && cross-env vite build",
     "preview": "vite preview",
     "server": "node server.cjs",
     "dev:all": "concurrently \"npm run dev\" \"npm run server\"",
@@ -42,6 +44,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
     "concurrently": "^10.0.3",
+    "cross-env": "^7.0.3",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.2",

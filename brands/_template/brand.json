@@ -1,0 +1,17 @@
+{
+  "id": "TODO",
+  "name": "TODO",
+  "basePath": "/TODO",
+  "tagline": "TODO",
+  "heroMessage": "TODO",
+  "heroDescription": "TODO",
+  "aboutDescription": "TODO",
+  "stats": { "happyCustomers": "TODO", "uniqueDesigns": "TODO" },
+  "footerDescription": "",
+  "email": "TODO",
+  "logo": "logo.png",
+  "favicon": "favicon.png",
+  "receiptPrefix": "TODO",
+  "features": { "totd": false, "customizer": false },
+  "firebase": { "apiKey": "", "authDomain": "", "projectId": "", "storageBucket": "", "messagingSenderId": "", "appId": "" }
+}

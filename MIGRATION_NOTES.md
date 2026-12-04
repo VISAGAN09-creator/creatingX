@@ -55,3 +55,16 @@ Inventory source: `BRAND_REFERENCES.txt` plus case-insensitive searches for `VAR
 - Branch: `multi-brand`.
 - Tests/build: not run (inventory-only phase).
 - Working tree before this task showed only untracked `BRAND_REFERENCES.txt`, unlike the additional pre-existing edits listed in the task; those requested edits were not present in this checkout and were not recreated or overwritten.
+
+## Phase 2 implementation and verification
+
+- Added `brands/varataaa/brand.json` with current hero copy, all three current About paragraphs, current stats, primary contact email, receipt prefix, feature switches, and empty Firebase web-config fields. Firebase config is resolved from `VITE_FIREBASE_*` only at Vite build time; no `.env*` file was opened or printed.
+- Moved the existing `src/assets/logo.png` into `brands/varataaa/logo.png`. No previous favicon existed, so created `brands/varataaa/favicon.png` by resizing the current logo to 64×21; the template logo/favicon are neutral transparent 1×1 PNG placeholders.
+- Added `brands/_template/brand.json`; `TODO` values intentionally fail build validation. Added the schema type, build-time validator, and frontend `brand` helper. Validation checks populated copy/stats, features, email, Firebase fields (from brand JSON or `VITE_FIREBASE_*`), valid base path, and selected brand ID.
+- Vite now reads `BRAND` (default `varataaa`), aliases `@brand` to the selected directory, injects `__BRAND__`, serves/emits only that brand's logo/favicon, and derives Vite base and mounted API proxy from `basePath`. `index.html` now has generated title, description, Open Graph title/description, and favicon. For VARATAAA the title and meta description are unchanged; description is composed as `{name} custom print t-shirts with liquid metal aesthetics and futuristic streetwear energy.` because the schema has no separate SEO-description key.
+- Added `dev:brand` and `build:brand` scripts using the allowed `cross-env` dependency. Existing `dev`, `build`, and `test` commands remain intact. Configure `BRAND` in the caller's environment; omission selects VARATAAA.
+- Metadata output verified in `dist/index.html`: title `VARATAAA — Custom Print T-Shirts`, description unchanged, favicon `/varataaa/favicon.png`, and Vite asset paths under `/varataaa/`. The build emits selected `logo.png` and `favicon.png`; it does not copy `brand.json`.
+- Template validation check: `BRAND=_template npm run build:brand` fails at build time with a list of incomplete required fields. `_smoke` brand IDs are accepted by the selector for the later Phase 7 smoke build.
+- `npm test`: 100 passed, 0 failed, 1 skipped (browser fixture requires `CHROME_BIN`). `npm run build` and `npm run build:brand` pass. Vite reports the existing stale Browserslist data and large JavaScript chunk warnings; neither was addressed in this phase.
+- `npm install` reported 33 dependency audit findings (1 low, 13 moderate, 16 high, 3 critical); no audit fix was run.
+- Frontend components do not read brand JSON in this phase; frontend replacements and feature gating are Phase 3. No Firebase deploy, Firebase/Razorpay request, or rule/data change was made.
