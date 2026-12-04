@@ -1,0 +1,58 @@
+# Expanded brand-reference inventory (Phase 1)
+# Search performed case-insensitively for VARATAAA, METALFLUX, known taglines,
+# contact details, social links, and /varataaa. Line numbers are current on
+# branch multi-brand and will move as later phases edit these files.
+
+## Frontend copy and branding
+src/components/About.tsx:30,45 — image alt and About story; story may map to aboutDescription.
+src/components/AdminOrders.tsx:66,312 — CSV filename and admin label.
+src/components/AdminPortal.tsx:154 — admin wordmark.
+src/components/BrandLogo.tsx:77,88,92-93 — logo alt/fallback labels.
+src/components/CheckoutPage.tsx:429,471,541 — home labels and copyright.
+src/components/CustomerAccount.tsx:116 — login heading.
+src/components/Footer.tsx:73,83,100-109,145,151 — TOTD label, Instagram, phone, emails, map, copyright, watermark.
+src/components/Hero.tsx:9-14,129 — default hero copy and image alt.
+src/components/HeroManagement.tsx:105 — admin label.
+src/components/InventoryManagement.tsx:377 — admin label.
+src/components/Navbar.tsx:59,62 — home label and TOTD.
+src/components/PaymentReturnPage.tsx:109,211,278 — home label, support mailto, copyright.
+src/components/PolicyPage.tsx:32,38,53,59,62,65-66,76,126,131,135,139,145,163,180,183,189,208,211,218 — brand name and support email in legal copy/UI.
+src/components/ProductCreation.tsx:162 — admin label.
+src/components/ProductDetailsPage.tsx:301,430 — product description and material subtitle.
+src/components/WalkInOrderForm.tsx:29 — walk-in receipt name.
+src/features/tshirt-customizer/TShirtCustomizer.tsx:265 — downloaded mockup filename.
+src/features/tshirt-customizer/components/TShirt3DViewer.tsx:373 — shirt mockup wordmark.
+src/hooks/useRouter.ts:23,35,40,45,172,209,263,305,334,346,396 — namespaced history property and fixed base path.
+src/lib/paymentApi.ts:1,5 — fixed base path/comment.
+src/lib/paymentGateway.ts:61 — Razorpay Checkout display name.
+src/lib/websiteAssets.ts:19 — legacy Metalflux localStorage key (compatibility/storage key).
+src/styles/admin.css:1; src/styles/customer-account.css:1 — comments only.
+
+## Backend, email and payment
+server.cjs:234,237,243 — raw webhook route and base-path normalization.
+server.cjs:2072-2077,2094-2099,2195 — order/out-for-delivery email branding, two support emails, sender fallback.
+customer-auth.cjs:62-63 — OTP email subject/body.
+gateway/razorpay.cjs:59 — default receipt prefix.
+functions/server.cjs and functions/customer-auth.cjs — generated copies of the root files; do not treat as independent sources.
+
+## Build, hosting and package configuration
+index.html:8-9 — description and title.
+vite.config.ts:6,14,17,21 — Vite base and proxy prefix.
+firebase.json:25 — /varataaa/api rewrite, plus /api rewrite at line 29.
+.firebaserc:3 — existing default project alias.
+package.json:2; functions/package.json:2-3 — package names/description. Package names must remain unchanged.
+src/assets/logo.png — existing logo asset; no favicon file was found in public/ or src/assets during inventory.
+
+## Other observed copy and tests
+src/components/Customize.tsx:32 — generic liquid-metal copy.
+src/components/TOTD.tsx:39; src/components/TOTDProductDetailsPage.tsx:35,227,246,261,323,394,582,585,610,650 — separate TOTD product section copy.
+test/checkout-auth.test.cjs:18; test/checkout-preview-route.test.cjs:30 — base path expectations.
+test/admin-orders-browser.test.cjs:12 — temp directory prefix.
+test/payment-security.test.cjs:642 — email subject expectation.
+
+## Deliberately not classified as a brand value
+AGENTS.md — repository guidance describing the current store/config; do not rewrite as part of runtime branding.
+PROJECT_CONTEXT.md — optional local audit notes; not runtime code.
+firebase project id ecommerce-f1448 — VARATAAA's existing project, not client copy.
+Phone +91 7358012011 and Google Maps address in Footer.tsx:100,109 — shared across brands by task instruction.
+MetalFlux-related styling tokens/classes and the metalflux-* package names — existing visual system/package identifiers; preserve unless a specific user-facing brand reference is found.
