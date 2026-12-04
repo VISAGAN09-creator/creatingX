@@ -1,6 +1,6 @@
 {
   "name": "metalflux-functions",
-  "description": "Firebase Cloud Functions for VARATAAA payment API",
+  "description": "Firebase Cloud Functions for the shared e-commerce payment API",
   "private": true,
   "engines": {
     "node": "22"
