@@ -8,6 +8,7 @@ import type { AdminOrder } from '../lib/adminApi';
 import { formatPrice } from '../utils/format';
 import { SmartImage } from './SmartImage';
 import { MinimalAuthPage } from './ui/minimal-auth-page';
+import { brand } from '../brand';
 import '../styles/customer-account.css';
 
 function destination() {
@@ -113,7 +114,7 @@ function Login({ session }: { session: CustomerSession }) {
     } finally { setBusy(false); }
   }
   if (showMethods) return <MinimalAuthPage busy={busy} error={error} onGoogle={() => void google()} onEmail={() => { setError(''); setShowMethods(false); }} />;
-  return <section className="customer-account account-login"><h1>Your VARATAAA account</h1><p>Sign in to view your purchases and delivery updates.</p>
+  return <section className="customer-account account-login"><h1>Your {brand.name} account</h1><p>Sign in to view your purchases and delivery updates.</p>
     <form onSubmit={sent ? verify : (event) => { event.preventDefault(); void send(); }} aria-busy={busy}>
       <label htmlFor="customer-email">Email address</label><input id="customer-email" type="email" autoComplete="email" required maxLength={254} value={email} disabled={busy || sent || Boolean(pending.current)} onChange={(event) => setEmail(event.target.value)} />
       {sent && <><p role="status">Code sent. Check your inbox and spam folder.</p><label htmlFor="customer-code">Six-digit code</label><input id="customer-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} autoFocus /></>}

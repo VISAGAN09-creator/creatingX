@@ -8,6 +8,7 @@ import { CustomizerState, PanelId, TShirtSize } from './types';
 import { PRESET_DESIGNS } from './presets';
 import { TShirt3DViewer } from './components/TShirt3DViewer';
 import { RotateCcw, Upload, Trash2, Check, Download, Sparkles, ArrowLeft } from 'lucide-react';
+import { brand } from '../../brand';
 
 interface TShirtCustomizerProps {
   onBack?: () => void;
@@ -262,7 +263,7 @@ export function TShirtCustomizer({ onBack }: TShirtCustomizerProps) {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `varataaa-custom-mockup-${state.style}-${state.color}.jpg`;
+      link.download = `${brand.id}-custom-mockup-${state.style}-${state.color}.jpg`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setShowExportSuccess(true);

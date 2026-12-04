@@ -3,7 +3,7 @@ import { CUSTOMIZER_ENABLED, TOTD_ENABLED } from '../config/features';
 import type { Product } from '../types';
 import { shouldScheduleHomeSectionScroll } from '../utils/homeSections';
 import { scrollToHash } from '../utils/scroll';
-import { mainWebsiteSectionPath } from '../utils/sitePaths';
+import { mainWebsitePath, mainWebsiteSectionPath } from '../utils/sitePaths';
 
 // ============================================================================
 // Page types supported by the application router.
@@ -37,12 +37,14 @@ function routerMetadata(value: unknown = window.history.state) {
 
 function isAdminPath() {
   const pathname = window.location.pathname.replace(/\/+$/, '');
-  return pathname === '/admin' || pathname === '/varataaa/admin';
+  const basePath = mainWebsitePath === '/' ? '' : mainWebsitePath;
+  return pathname === '/admin' || pathname === `${basePath}/admin`;
 }
 
 function policyPageFromPath(): Extract<AppPage, 'terms-and-conditions' | 'privacy-policy' | 'refund-policy' | 'shipping-policy'> | null {
   const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
-  const base = pathname.startsWith('/varataaa/') ? '/varataaa' : '';
+  const basePath = mainWebsitePath === '/' ? '' : mainWebsitePath;
+  const base = basePath && pathname.startsWith(`${basePath}/`) ? basePath : '';
   const slug = pathname.slice(base.length + 1);
   return ['terms-and-conditions', 'privacy-policy', 'refund-policy', 'shipping-policy'].includes(slug)
     ? slug as Extract<AppPage, 'terms-and-conditions' | 'privacy-policy' | 'refund-policy' | 'shipping-policy'>

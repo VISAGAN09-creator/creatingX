@@ -5,6 +5,7 @@ import { createProduct, createProductCollection, fetchProductCollections, INVENT
 import { storage } from '../lib/firebase';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
+import { brand } from '../brand';
 
 type PendingImage = { id: string; file: File; preview: string };
 type SizeDraft = Partial<Record<InventorySize, string>>;
@@ -159,7 +160,7 @@ export function ProductCreation({ adminEmail, onSignOut, onExit, onOpenInventory
   };
 
   return <main className="admin-workspace relative z-[1] min-h-screen bg-[var(--admin-ground)] px-4 py-5 text-zinc-100 sm:px-7 sm:py-8 lg:px-10"><section className="mx-auto w-full max-w-6xl"><header className="admin-topbar">
-          <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500"><ShieldCheck size={15} /> VARATAAA administration</div>
+          <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500"><ShieldCheck size={15} /> {brand.name} administration</div>
           <nav aria-label="Administration"><button type="button" onClick={onOpenInventory} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300">Inventory</button><button type="button" onClick={onOpenOrders} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300">Orders</button><button type="button" onClick={onExit} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300">Storefront</button><button type="button" onClick={() => void onSignOut()} className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-zinc-300"><LogOut size={15} />Sign out</button></nav>
           <span className="max-w-[220px] truncate py-2 text-zinc-500">{adminEmail || 'Authorized administrator'}</span>
         </header>

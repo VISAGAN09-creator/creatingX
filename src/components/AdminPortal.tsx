@@ -12,6 +12,7 @@ import { AdminOrders } from './AdminOrders';
 import { InventoryManagement } from './InventoryManagement';
 import { ProductCreation } from './ProductCreation';
 import { HeroManagement } from './HeroManagement';
+import { brand } from '../brand';
 
 type AdminPortalProps = { onExit: () => void };
 
@@ -151,7 +152,7 @@ export function AdminPortal({ onExit }: AdminPortalProps) {
             <div className="flex size-11 shrink-0 items-center justify-center rounded-full border border-metal-mid" aria-hidden="true">
               <KeyRound size={20} />
             </div>
-            <span className="admin-wordmark">VARATAAA</span>
+            <span className="admin-wordmark">{brand.name}</span>
             <DialogHeader className="text-left">
               <DialogTitle>Administrator sign in</DialogTitle>
               <DialogDescription id={`${id}-description`}>

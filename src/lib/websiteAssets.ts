@@ -1,6 +1,7 @@
 import { doc, getDoc } from 'firebase/firestore';
 import { getDownloadURL, ref } from 'firebase/storage';
 import { db, storage } from './firebase';
+import { brand } from '../brand';
 
 export type WebsiteAssetKey = 'logo' | 'sale' | 'heroVideo' | 'heroPoster';
 
@@ -18,9 +19,9 @@ const websiteAssetKeys: WebsiteAssetKey[] = ['logo', 'sale', 'heroVideo', 'heroP
 const websiteAssetsDocument = doc(db, 'assets', 'website');
 const websiteLogoSessionKey = 'metalflux.website-assets.logo-url';
 const defaultHeroCopy: Required<HeroCopy> = {
-  heroLabel: 'New Collection 2026',
-  heroHeadline: 'COMING IN HOT🌶️',
-  heroDescription: 'Custom print t-shirts crafted for the bold & designs that redefine STREETWEAR.',
+  heroLabel: brand.tagline,
+  heroHeadline: brand.heroMessage,
+  heroDescription: brand.heroDescription,
   heroCtaText: 'Explore Latest Drop',
   heroCtaUrl: '#latest-drop',
 };

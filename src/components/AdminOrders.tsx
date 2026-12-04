@@ -16,6 +16,7 @@ import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog';
 import { WalkInOrderForm } from './WalkInOrderForm';
 import { buildOrdersCsv, customerName, formatOrderDate } from '../utils/ordersCsv';
+import { brand } from '../brand';
 
 type AdminOrdersProps = {
   adminEmail: string | null;
@@ -63,7 +64,7 @@ function downloadOrdersCsv(orders: AdminOrder[]) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = `varataaa-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+  anchor.download = `${brand.id}-orders-${new Date().toISOString().slice(0, 10)}.csv`;
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
@@ -309,7 +310,7 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory, on
       <section className="mx-auto w-full max-w-[1500px]">
         <header className="admin-topbar">
           <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500">
-              <ShieldCheck size={15} aria-hidden="true" /> VARATAAA administration
+              <ShieldCheck size={15} aria-hidden="true" /> {brand.name} administration
             </div>
           <nav aria-label="Administration"><button type="button" onClick={onOpenHero} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Hero Section</button><button type="button" onClick={onOpenInventory} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Inventory</button>
             <button type="button" onClick={onExit} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Storefront</button>

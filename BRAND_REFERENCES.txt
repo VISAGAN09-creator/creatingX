@@ -10,7 +10,7 @@ src/components/AdminPortal.tsx:154 — admin wordmark.
 src/components/BrandLogo.tsx:77,88,92-93 — logo alt/fallback labels.
 src/components/CheckoutPage.tsx:429,471,541 — home labels and copyright.
 src/components/CustomerAccount.tsx:116 — login heading.
-src/components/Footer.tsx:73,83,100-109,145,151 — TOTD label, Instagram, phone, emails, map, copyright, watermark.
+src/components/Footer.tsx:73,83,96,100-109,145,151 — TOTD label, Instagram, footer description `Custom print t-shirts for the bold. Unconventional shapes, aesthetics, and dopamine-inducing designs.`, phone, emails, map, copyright, watermark.
 src/components/Hero.tsx:9-14,129 — default hero copy and image alt.
 src/components/HeroManagement.tsx:105 — admin label.
 src/components/InventoryManagement.tsx:377 — admin label.

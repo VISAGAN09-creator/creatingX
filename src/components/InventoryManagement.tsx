@@ -11,6 +11,7 @@ import {
 import { SmartImage } from './SmartImage';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
+import { brand } from '../brand';
 
 type InventoryDrafts = Record<string, Partial<Record<InventorySize, string>>>;
 type MetadataDraft = Partial<{ name: string; price: string; latest: boolean; hero: boolean; couple: boolean }>;
@@ -374,7 +375,7 @@ export function InventoryManagement({ adminEmail, onSignOut, onExit, onOpenOrder
     <main className="admin-workspace relative z-[1] min-h-screen overflow-x-hidden bg-[var(--admin-ground)] px-4 py-5 text-zinc-100 sm:px-7 sm:py-8 lg:px-10">
       <section className="mx-auto w-full max-w-[1900px]">
         <header className="admin-topbar">
-          <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500"><ShieldCheck size={15} aria-hidden="true" /> VARATAAA administration</div>
+          <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500"><ShieldCheck size={15} aria-hidden="true" /> {brand.name} administration</div>
           <nav aria-label="Administration"><button type="button" onClick={onOpenHero} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Hero Section</button><button type="button" onClick={onOpenCreate} className="rounded-lg bg-white px-3 py-2 font-medium text-black transition hover:bg-zinc-200">Create product</button>
             <button type="button" onClick={onOpenOrders} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Orders</button>
             <button type="button" onClick={onExit} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Storefront</button>

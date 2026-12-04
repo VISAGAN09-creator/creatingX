@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { navLinks } from '../data/siteData';
 import { scrollToHash } from '../utils/scroll';
 import { mainWebsitePath } from '../utils/sitePaths';
+import { brand } from '../brand';
 import { BrandLogo } from './BrandLogo';
 import { MagneticButton } from './Magnetic';
 
@@ -56,7 +57,7 @@ export function Navbar({ customerSession, cartCount, onCartOpen, onSearchOpen, o
   return (
     <header className="fixed left-0 top-0 z-[1000] w-full border-b border-metal-light bg-white/90 px-5 py-2.5 backdrop-blur-xl sm:px-8 lg:px-12">
       <nav className="mx-auto flex max-w-shell items-center justify-between gap-2 sm:gap-5">
-        <a href={mainWebsitePath} className="flex items-center" aria-label="VARATAAA home">
+        <a href={mainWebsitePath} className="flex items-center" aria-label={`${brand.name} home`}>
           {activePage === 'totd' ? (
             <span className="font-display text-lg sm:text-xl font-bold tracking-wider text-black uppercase">
               Thoughts Of The Day

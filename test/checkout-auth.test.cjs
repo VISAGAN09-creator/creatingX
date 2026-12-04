@@ -17,6 +17,7 @@ const mocks = {
   '../utils/format': { formatPrice: (value) => `INR ${value}` },
   '../utils/sitePaths': { mainWebsitePath: '/varataaa', policyPagePath: (slug) => `/varataaa/${slug}` },
   '../lib/paymentApi': {}, '../lib/customerApi': {}, '../lib/firebase': { auth: { currentUser: null } },
+  '../brand': { brand: { name: 'VARATAAA' } },
   'firebase/auth': {}, './BrandLogo': { BrandLogo: () => null }, './SmartImage': { SmartImage: () => null },
   '../lib/paymentGateway': {},
 };

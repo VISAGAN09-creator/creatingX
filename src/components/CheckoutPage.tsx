@@ -12,6 +12,7 @@ import { signOut } from 'firebase/auth';
 import { BrandLogo } from './BrandLogo';
 import { SmartImage } from './SmartImage';
 import { loadGatewayScript, openCheckout } from '../lib/paymentGateway';
+import { brand } from '../brand';
 
 type CheckoutPageProps = {
   session: CustomerSession;
@@ -426,7 +427,7 @@ export function CheckoutPage({ session, lines, onClearCart, onBack }: CheckoutPa
     return (
       <section className="relative z-[1] min-h-screen bg-white font-sans text-sm leading-normal text-[#1a1a1a] flex flex-col justify-between">
         <header className="border-b border-[#e0e0e0] px-4 py-5 text-center flex justify-center">
-          <a href={mainWebsitePath} className="flex items-center justify-center" aria-label="VARATAAA home">
+          <a href={mainWebsitePath} className="flex items-center justify-center" aria-label={`${brand.name} home`}>
             <BrandLogo
               containerClassName="h-10 w-[140px] sm:h-11"
               imageClassName="h-full w-full object-contain"
@@ -468,7 +469,7 @@ export function CheckoutPage({ session, lines, onClearCart, onBack }: CheckoutPa
         </div>
 
         <footer className="border-t border-[#e0e0e0] py-6 text-center text-xs text-[#999999]">
-          &copy; {new Date().getFullYear()} VARATAAA. All rights reserved.
+          &copy; {new Date().getFullYear()} {brand.name}. All rights reserved.
         </footer>
       </section>
     );
@@ -538,7 +539,7 @@ export function CheckoutPage({ session, lines, onClearCart, onBack }: CheckoutPa
       )}
 
       <header className="border-b border-[#e0e0e0] px-4 py-5 text-center flex justify-center">
-        <a href={mainWebsitePath} className="flex items-center justify-center" aria-label="VARATAAA home">
+        <a href={mainWebsitePath} className="flex items-center justify-center" aria-label={`${brand.name} home`}>
           <BrandLogo
             containerClassName="h-10 w-[140px] sm:h-11"
             imageClassName="h-full w-full object-contain"

@@ -5,11 +5,12 @@ import { useWebsiteAssets } from '../hooks/useWebsiteAssets';
 import { scrollToHash } from '../utils/scroll';
 import { MagneticAnchor } from './Magnetic';
 import type { Product } from '../types';
+import { brand } from '../brand';
 
 const defaultHeroCopy = {
-  heroLabel: 'New Collection 2026',
-  heroHeadline: 'COMING IN HOT🌶️',
-  heroDescription: 'Custom print t-shirts crafted for the bold & designs that redefine STREETWEAR.',
+  heroLabel: brand.tagline,
+  heroHeadline: brand.heroMessage,
+  heroDescription: brand.heroDescription,
   heroCtaText: 'Explore Latest Drop',
   heroCtaUrl: '#latest-drop',
 };
@@ -126,7 +127,7 @@ export function Hero({
         {showPoster && (
           <img
             src={heroPoster || undefined}
-            alt="VARATAAA editorial campaign"
+            alt={`${brand.name} editorial campaign`}
             className="absolute inset-0 h-full w-full object-cover"
             loading="eager"
             onError={() => setPosterFailed(true)}

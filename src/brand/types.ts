@@ -28,7 +28,7 @@ export function validateBrand(value: unknown, brandId: string): asserts value is
   const missing: string[] = [];
   const requiredStrings = [
     'id', 'name', 'basePath', 'tagline', 'heroMessage', 'heroDescription',
-    'aboutDescription', 'email', 'logo', 'favicon', 'receiptPrefix',
+    'aboutDescription', 'footerDescription', 'email', 'logo', 'favicon', 'receiptPrefix',
   ] as const;
 
   if (!brand || typeof brand !== 'object') throw new Error(`Brand "${brandId}" must contain a JSON object.`);
@@ -45,9 +45,6 @@ export function validateBrand(value: unknown, brandId: string): asserts value is
   }
   if (!brand.firebase || typeof brand.firebase !== 'object') missing.push('firebase');
   if (missing.length) throw new Error(`Brand "${brandId}" is incomplete. Fill: ${missing.join(', ')}.`);
-  if (typeof brand.footerDescription !== 'string') {
-    throw new Error(`Brand "${brandId}" is missing footerDescription.`);
-  }
   if (brand.id !== brandId) throw new Error(`Brand id "${brand.id ?? ''}" does not match selected BRAND "${brandId}".`);
   if (!/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?$/.test(brand.basePath!)) {
     throw new Error(`Brand "${brandId}" basePath must be / or a lowercase site path without a trailing slash.`);

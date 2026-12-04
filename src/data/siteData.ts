@@ -31,11 +31,6 @@ export const features: Feature[] = [
   },
 ];
 
-export const stats = [
-  { value: '50K+', label: 'Happy Customers' },
-  { value: '200+', label: 'Unique Designs' },
-];
-
 export const footerColumns: FooterColumn[] = [
   {
     title: 'Shop',

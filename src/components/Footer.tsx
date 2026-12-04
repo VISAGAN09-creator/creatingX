@@ -1,5 +1,6 @@
 import { Instagram } from 'lucide-react';
 import { useState } from 'react';
+import { brand } from '../brand';
 import { footerColumns } from '../data/siteData';
 import { BrandLogo } from './BrandLogo';
 import { MagneticButton } from './Magnetic';
@@ -15,6 +16,7 @@ type FooterProps = {
 
 export function Footer({ activePage, onNavigate, onSizeGuideOpen }: FooterProps) {
   const [toast, setToast] = useState<string | null>(null);
+  const legacySupportEmail = brand.id === 'varataaa' ? 'handle2227@gmail.com' : null;
 
   const showToast = (message: string) => {
     setToast(message);
@@ -79,7 +81,7 @@ export function Footer({ activePage, onNavigate, onSizeGuideOpen }: FooterProps)
                     imageClassName="h-full w-full object-contain"
                     fallbackClassName="flex h-full w-full items-center font-display text-xl font-bold tracking-wider text-black"
                   />
-                  <a
+                  {brand.id === 'varataaa' && <a
                     href="https://www.instagram.com/varataaah/"
                     target="_blank"
                     rel="noreferrer"
@@ -88,18 +90,17 @@ export function Footer({ activePage, onNavigate, onSizeGuideOpen }: FooterProps)
                     className="flex h-10 w-10 items-center justify-center border border-metal-mid text-metal-dark transition hover:border-black hover:bg-black hover:text-white"
                   >
                     <Instagram size={18} strokeWidth={2} />
-                  </a>
+                  </a>}
                 </div>
               )}
             </div>
             <p className="max-w-[300px] text-[0.95rem] leading-7 text-metal-dark">
-              Custom print t-shirts for the bold. Unconventional shapes, aesthetics, and
-              dopamine-inducing designs.
+              {brand.footerDescription}
             </p>
             <div className="mt-5 space-y-2 text-sm text-metal-dark">
               <p><span className="font-semibold text-metal-text">Contact:</span> <a href="tel:+91 7358012011" className="transition hover:text-black">+91 7358012011</a></p>
-              <p><span className="font-semibold text-metal-text">Email:</span> <a href="mailto:varataaah@gmail.com" className="transition hover:text-black">varataaah@gmail.com</a></p>
-              <p><span className="font-semibold text-metal-text"></span> <a href="mailto:handle2227@gmail.com" className="transition hover:text-black">handle2227@gmail.com</a></p>
+              <p><span className="font-semibold text-metal-text">Email:</span> <a href={`mailto:${brand.email}`} className="transition hover:text-black">{brand.email}</a></p>
+              {legacySupportEmail && <p><span className="font-semibold text-metal-text"></span> <a href={`mailto:${legacySupportEmail}`} className="transition hover:text-black">{legacySupportEmail}</a></p>}
             </div>
           </div>
 
@@ -142,13 +143,13 @@ export function Footer({ activePage, onNavigate, onSizeGuideOpen }: FooterProps)
         </div>
 
         <div className="flex flex-col gap-6 pt-8 sm:flex-row sm:items-center sm:justify-between sm:pt-10">
-          <p className="text-xs text-metal-text">© {new Date().getFullYear()} Varataaa. All rights reserved.</p>
+          <p className="text-xs text-metal-text">© {new Date().getFullYear()} {brand.id === 'varataaa' ? 'Varataaa' : brand.name}. All rights reserved.</p>
         </div>
       </div>
       {activePage !== 'totd' && (
         <div className="relative -mx-5 sm:-mx-8 lg:-mx-12 overflow-hidden select-none pointer-events-none mt-4 sm:mt-6 lg:mt-8 -mb-16 sm:-mb-20 lg:-mb-28">
           <h1 className="text-[11vw] font-display font-black text-center leading-none tracking-normal uppercase select-none bg-gradient-to-b from-[#ff2c2c]/[0.12] to-[#ff2c2c]/[0.01] bg-clip-text text-transparent transform -translate-x-[1vw]">
-            Varataaa
+            {brand.name.toUpperCase()}
           </h1>
         </div>
       )}

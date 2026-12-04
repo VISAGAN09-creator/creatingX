@@ -21,6 +21,7 @@ test('analytics starts only once after affirmative consent', async () => {
   let calls = 0;
   load('lib/firebase.ts', {
     '../utils/cookies': { getCookie: () => consent },
+    '../brand': {brand: {firebase: {apiKey: '', authDomain: '', projectId: '', storageBucket: '', messagingSenderId: '', appId: ''}}},
     'firebase/analytics': { isSupported: async () => true, getAnalytics: () => calls++ },
     'firebase/app': { getApps: () => [], initializeApp() {} },
     'firebase/auth': { getAuth() {} }, 'firebase/storage': { getStorage() {} },
@@ -49,6 +50,7 @@ test('refresh without a payment callback opens the owner-authorized order view',
     react: {useState: initial => [initial, () => {}], useRef: current => ({current}), useEffect: fn => fn()},
     'react/jsx-runtime': require('react/jsx-runtime'),
     './BrandLogo': {BrandLogo: () => null},
+    '../brand': {brand: {name: 'VARATAAA'}},
   }, { window: {location: {replace: value => { destination = value; }}}, sessionStorage: {getItem: () => null} });
   component.PaymentReturnPage({orderId: 'order_dummy', onBack() {}});
   assert.equal(destination, '#orders?id=order_dummy');

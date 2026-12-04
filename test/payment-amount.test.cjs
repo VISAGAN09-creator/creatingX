@@ -124,7 +124,7 @@ test('frontend opens only the backend order with a matching displayed amount and
   const source = fs.readFileSync(path.join(__dirname, '../src/lib/paymentGateway.ts'), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
   const module = { exports: {} };
-  new Function('exports', 'module', code)(module.exports, module);
+  new Function('exports', 'module', 'require', code)(module.exports, module, () => ({ brand: { name: 'VARATAAA' } }));
   const opened = [];
   global.window = { Razorpay: class { constructor(options) { this.options = options; } on() {} open() { opened.push(this.options); } } };
   const orderData = { orderId: 'order_mock', amount: 61, currency: 'INR', gatewayData: { keyId: 'rzp_test_mock', razorpayOrderId: 'order_mock', amount: 6100 } };

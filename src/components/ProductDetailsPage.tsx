@@ -7,6 +7,7 @@ import { SmartImage } from './SmartImage';
 import { DEFAULT_SIZE_GUIDE } from './SizeGuideModal';
 import { getCookie, setCookie } from '../utils/cookies';
 import { sortClothingSizes } from '../utils/sizes';
+import { brand } from '../brand';
 
 type ProductDetailsPageProps = {
   product?: Product;
@@ -298,7 +299,7 @@ export function ProductDetailsPage({
         <>
           <p className="text-[13px] leading-8 text-metal-text">
             {product.description ??
-              'Crafted for people who wear their personality out loud. Bold graphics, premium comfort, and a fit made for everyday statement-making. From street-ready staples to one-of-a-kind custom prints, VARATAAA helps you stand out without trying too hard.'}
+              `Crafted for people who wear their personality out loud. Bold graphics, premium comfort, and a fit made for everyday statement-making. From street-ready staples to one-of-a-kind custom prints, ${brand.name} helps you stand out without trying too hard.`}
           </p>
           <ul className="mt-4 list-disc space-y-1 pl-5 text-[13px] leading-7 text-metal-text">
             {(product.details?.length ? product.details : DEFAULT_DETAILS).map((detail) => (
@@ -421,7 +422,7 @@ export function ProductDetailsPage({
 
           <div className="pt-2">
             <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.22em] text-metal-text">
-              {product.tag ?? 'New Collection 2026'}
+              {product.tag ?? brand.tagline}
             </p>
             <h1 className="mb-2 font-display text-[42px] font-bold leading-[1.1] tracking-normal text-black">
               {product.name}

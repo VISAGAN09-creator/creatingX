@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { brand, brandAssetUrl } from '../brand';
 import { useWebsiteAssets } from '../hooks/useWebsiteAssets';
 import {
   cacheWebsiteLogoUrl,
@@ -74,7 +75,7 @@ export function BrandLogo({ containerClassName, imageClassName, fallbackClassNam
       <span className={`inline-flex shrink-0 ${containerClassName}`}>
         <img
           src={readyLogo.url}
-          alt="VARATAAA"
+          alt={brand.name}
           className={imageClassName}
           onError={() => markTargetFailed(readyLogo.source, readyLogo.url)}
         />
@@ -85,12 +86,13 @@ export function BrandLogo({ containerClassName, imageClassName, fallbackClassNam
   // A cached URL is intentionally given a blank, reserved slot while it is
   // preloaded. Rendering the wordmark here is the flash this component avoids.
   if (cachedLogoUrl && !targetPreviouslyFailed) {
-    return <span className={`inline-flex shrink-0 ${containerClassName}`} aria-label="VARATAAA" />;
+    return <span className={`inline-flex shrink-0 ${containerClassName}`} aria-label={brand.name} />;
   }
 
   return (
-    <span className={`inline-flex shrink-0 ${containerClassName}`} aria-label="VARATAAA">
-      <span className={fallbackClassName}>VARATAAA</span>
+    <span className={`inline-flex shrink-0 ${containerClassName}`} aria-label={brand.name}>
+      <img src={brandAssetUrl(brand.logo)} alt={brand.name} className={imageClassName} onError={(event) => { event.currentTarget.hidden = true; }} />
+      <span className={`${fallbackClassName} sr-only`}>{brand.name}</span>
     </span>
   );
 }
