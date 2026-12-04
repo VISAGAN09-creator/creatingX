@@ -55,6 +55,15 @@ test('₹1 + ₹60 creates exactly 6100 paise and persists one item and the same
   assert.equal(stored[0].value.totalAmount, 61);
 });
 
+test('Razorpay order uses the active brand receipt prefix and records its brand note', async () => {
+  requests.length = 0;
+  returnedAmount = undefined;
+  await gateway.createOrder({ amount: 1, items: [] });
+  assert.match(requests[0].receipt, /^varataaa_/);
+  assert.equal(requests[0].notes.brand, 'varataaa');
+  assert.equal(requests[0].notes.item_count, '0');
+});
+
 test('prices, quantities, decimal paise and shipping slabs change the real gateway amount', async () => {
   for (const [options, amount] of [
     [{ price: 99.99 }, 15999], [{ quantity: 3 }, 6300], [{ quantity: 4 }, 12400],

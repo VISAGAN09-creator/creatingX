@@ -88,3 +88,11 @@ Inventory source: `BRAND_REFERENCES.txt` plus case-insensitive searches for `VAR
 - `functions/verify-package.cjs` now checks the generated brand module and selected JSON against the source brand.
 - Verification: `npm test` passes (101 passed, 0 failed, 1 skipped); `npm run build` passes; `BRAND=varataaa` copy-server plus verify-package passes. The only Functions runtime warnings were missing local server credentials; no credentials were printed and no Firebase/Razorpay requests were made.
 - No functions were deployed and no Firebase/Razorpay secrets or data were changed.
+
+## Phase 5 implementation and verification
+
+- New Razorpay orders add `notes.brand` while retaining the existing `notes.item_count`; default receipts use the selected brand's `receiptPrefix`.
+- The webhook verifies the signature and parses the raw body as before, then reads matching pending/paid records in this Firebase project and checks Razorpay order notes before claiming the event. Foreign or unowned events return HTTP 200 without Firestore writes. A missing `notes.brand` remains valid for existing local orders.
+- Scheduled recovery pages only this project's `pendingOrders` collection, checks the pending record's Razorpay order ID, and now skips provider orders whose `notes.brand` names another brand. It does not enumerate all Razorpay account orders.
+- Added tests for foreign-brand webhook no-write behavior, legacy webhook processing without a brand note, scheduled foreign-order skipping, and brand receipt prefix/notes.
+- Verification: focused payment security and amount tests pass (44 passed); `npm test` passes (105 passed, 0 failed, 1 skipped); `npm run build` passes. No Firestore order shape, inventory flow, signature validation, or event-claim behavior was changed for owned orders.

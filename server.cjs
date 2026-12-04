@@ -2430,6 +2430,10 @@ async function recoverRazorpayOrder(orderId, source, options = {}) {
       if (existing && existing.inventoryProcessed !== true) return { outcome: 'manual_review' };
     }
   }
+  if (source === 'scheduled' && typeof paymentGateway.getOrderBrand === 'function') {
+    const orderBrand = await paymentGateway.getOrderBrand(orderId);
+    if (orderBrand !== undefined && orderBrand !== brand.id) return { outcome: 'foreign' };
+  }
   let verification;
   try {
     verification = await paymentGateway.verifyWebhookPayment({ orderId, paymentId: options.paymentId });
@@ -2561,6 +2565,21 @@ async function handleRazorpayWebhookRequest(req, res, dependencies = {}) {
   }
 
   try {
+    const [pendingSnapshot, orderSnapshot] = await Promise.all([
+      database.collection('pendingOrders').doc(orderId).get(),
+      database.collection('orders').doc(orderId).get(),
+    ]);
+    const pending = pendingSnapshot.exists ? pendingSnapshot.data() : null;
+    const order = orderSnapshot.exists ? orderSnapshot.data() : null;
+    const belongsToProject = pending?.razorpayOrderId === orderId
+      || (order?.payment?.gateway === 'razorpay' && order.payment.razorpayOrderId === orderId);
+    if (!belongsToProject) return res.status(200).json({ success: true, message: 'Event ignored.' });
+
+    if (typeof paymentGateway.getOrderBrand === 'function') {
+      const orderBrand = await paymentGateway.getOrderBrand(orderId);
+      if (orderBrand !== undefined && orderBrand !== brand.id) return res.status(200).json({ success: true, message: 'Event ignored.' });
+    }
+
     const claim = await claimRazorpayEvent(database, eventId, eventType, orderId);
     if (claim.duplicate) return res.status(200).json({ success: true, message: 'Already processed.' });
     if (eventType === 'payment.captured' && !payment?.id) return res.status(400).json({ success: false, message: 'Missing payment ID.' });

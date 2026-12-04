@@ -58,7 +58,7 @@ async function createOrder({ amount, currency = 'INR', receipt, items }) {
       amount: amountInPaise,
       currency,
       receipt: String(receipt || `${brand.receiptPrefix}${Date.now()}`).slice(0, 40),
-      notes: { item_count: String(Array.isArray(items) ? items.length : 0) },
+      notes: { item_count: String(Array.isArray(items) ? items.length : 0), brand: brand.id },
     }),
   });
   if (typeof order.id !== 'string' || !order.id || order.currency !== currency || order.amount !== amountInPaise) {
@@ -94,6 +94,11 @@ async function verifyPayment({ orderId, paymentData, orderDetails }) {
   };
 }
 
+async function getOrderBrand(orderId) {
+  const order = await razorpayRequest(`/orders/${encodeURIComponent(orderId)}`);
+  return order.notes && Object.hasOwn(order.notes, 'brand') ? order.notes.brand : undefined;
+}
+
 async function verifyWebhookPayment({ orderId, paymentId }) {
   let payment;
   if (paymentId) {
@@ -124,6 +129,7 @@ module.exports = {
   name: 'razorpay',
   gatewayName: 'razorpay',
   createOrder,
+  getOrderBrand,
   verifyPayment,
   verifyWebhookPayment,
   verifyWebhookSignature,

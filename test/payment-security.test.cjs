@@ -381,6 +381,50 @@ test('captured webhook rejects invalid signature before any mutation', async () 
   assert.equal(database.read('pendingOrders', 'order_invalid').status, 'pending');
 });
 
+test('webhook for another brand is acknowledged without Firestore writes', async () => {
+  const database = fakeDatabase();
+  const id = 'order_other_brand';
+  const pending = pendingOrder(id);
+  database.seed('pendingOrders', id, pending);
+  database.seed('products', 'tee', { name: 'Dummy tee', sizes: { M: 1 } });
+  const paymentGateway = webhookGateway();
+  paymentGateway.getOrderBrand = async () => 'metalflux';
+  let verified = false;
+  paymentGateway.verifyWebhookPayment = async () => { verified = true; return capturedPayment(id); };
+  const res = response();
+
+  await handleRazorpayWebhookRequest(capturedWebhook(id), res, { database, paymentGateway });
+
+  assert.equal(res.code, 200);
+  assert.deepEqual(database.read('pendingOrders', id), pending);
+  assert.equal(database.count('paymentWebhookEvents'), 0);
+  assert.equal(database.count('orders'), 0);
+  assert.equal(database.read('products', 'tee').sizes.M, 1);
+  assert.equal(verified, false);
+});
+
+test('legacy webhook order without a brand note is still finalized', async () => {
+  const database = fakeDatabase();
+  const id = 'order_legacy_brand';
+  database.seed('products', 'tee', { name: 'Dummy tee', sizes: { M: 1 } });
+  database.seed('pendingOrders', id, pendingOrder(id));
+  const paymentGateway = webhookGateway();
+  paymentGateway.getOrderBrand = async () => undefined;
+  const res = response();
+
+  await handleRazorpayWebhookRequest(capturedWebhook(id), res, {
+    database,
+    paymentGateway,
+    finalize: (orderId, verification, source) => createRazorpayPaidOrder(orderId, verification, source, {
+      database, sendConfirmation: async () => {},
+    }),
+  });
+
+  assert.equal(res.code, 200);
+  assert.equal(database.read('orders', id).status, 'paid');
+  assert.equal(database.read('products', 'tee').sizes.M, 0);
+});
+
 test('captured webhook finalizes once and duplicate delivery does not repeat stock or email', async () => {
   const database = fakeDatabase();
   database.seed('products', 'tee', { name: 'Dummy tee', sizes: { M: 1 } });
@@ -553,6 +597,22 @@ test('scheduler pages through older unpaid records, takes an exclusive lease and
   assert.equal(database.count('pendingOrders'), 11);
   assert.equal(database.read('orders', 'order_11').createdAt, '2020-01-01');
   assert.equal(database.read('_config', 'paymentRecovery').cursor, '');
+});
+
+test('scheduler skips a locally pending order whose Razorpay notes name another brand', async () => {
+  const database = fakeDatabase();
+  const id = 'order_scheduled_other_brand';
+  const pending = pendingOrder(id);
+  database.seed('pendingOrders', id, pending);
+  const paymentGateway = {
+    getOrderBrand: async () => 'metalflux',
+    verifyWebhookPayment: async () => { throw new Error('must not verify a foreign order'); },
+  };
+
+  await reconcileRazorpayOrders(database, { paymentGateway });
+
+  assert.deepEqual(database.read('pendingOrders', id), pending);
+  assert.equal(database.read('orders', id), undefined);
 });
 
 test('timeout leaves checkout untouched and a later webhook retry finalizes it', async () => {
