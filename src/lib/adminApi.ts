@@ -258,6 +258,7 @@ export type InventoryProduct = {
   name: string;
   nameField: 'name' | 'title' | null;
   image: string;
+  isVisible: boolean;
   price: number | null;
   flags: {
     latest: boolean;
@@ -315,6 +316,17 @@ export async function saveInventory(
     throw new Error('Unable to save inventory changes.');
   }
   return result;
+}
+
+export async function setProductVisibility(productId: string, isVisible: boolean): Promise<void> {
+  const { body } = await adminFetch('/admin/inventory/visibility', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ productId, isVisible }),
+  });
+  if (!(body as { success?: boolean } | null)?.success) {
+    throw new Error((body as { message?: string } | null)?.message || 'Unable to update product visibility.');
+  }
 }
 
 type ProductCollectionsResponse = { success: boolean; collections?: string[]; message?: string };

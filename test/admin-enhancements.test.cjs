@@ -54,6 +54,7 @@ test('admin mutations reject unauthenticated requests before reaching Firestore'
     const base = `http://127.0.0.1:${server.address().port}`;
     for (const [method, url] of [
       ['POST', '/api/admin/product-collections'],
+      ['POST', '/api/admin/inventory/visibility'],
       ['DELETE', '/api/admin/products/products/example'],
       ['DELETE', '/api/admin/orders/example'],
       ['DELETE', '/api/admin/pending-fulfillment/example'],
