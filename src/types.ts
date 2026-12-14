@@ -7,6 +7,8 @@ export type NavLink = {
 
 export type Product = {
   id: string;
+  /** Catalog products reaching the storefront are always visible. */
+  isVisible?: boolean;
   name: string;
   price: number | null;
   priceLabel?: string;

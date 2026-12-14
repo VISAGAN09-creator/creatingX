@@ -405,6 +405,11 @@ function toProduct(id: string, data: DocumentData, sourceCollectionName = produc
   };
 }
 
+function productIsVisible(data: DocumentData) {
+  // Legacy documents without a flag remain visible.
+  return data.isVisible !== false;
+}
+
 function toLookbookItem(id: string, data: DocumentData): LookbookItem {
   const title = text(data.title) ?? text(data.name) ?? 'Lookbook info unavailable';
   const image = text(data.image) ?? text(data.imageUrl) ?? text(data.imageAddress) ?? '';
@@ -485,9 +490,9 @@ export function subscribeToProducts(
       (snapshot) => {
         if (destroyed || generation !== listenerGeneration) return;
 
-        const products = snapshot.docs.map((d) =>
-          toProduct(d.id, d.data(), collectionName),
-        );
+        const products = snapshot.docs
+          .filter((d) => productIsVisible(d.data()))
+          .map((d) => toProduct(d.id, d.data(), collectionName));
         snapshotsByCollection.set(collectionName, products);
         retryAttempts.delete(collectionName);
         pendingInitialCollections.delete(collectionName);
@@ -596,7 +601,9 @@ export function subscribeToTOTD(
       (snapshot) => {
         if (destroyed) return;
         retryAttempt = 0;
-        const items = snapshot.docs.map((d) => toProduct(d.id, d.data(), 'TOTD'));
+        const items = snapshot.docs
+          .filter((d) => productIsVisible(d.data()))
+          .map((d) => toProduct(d.id, d.data(), 'TOTD'));
         onUpdate(sortByOrder(items));
       },
       (error) => {

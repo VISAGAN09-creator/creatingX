@@ -1,4 +1,4 @@
-import { LoaderCircle, LogOut, RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, LoaderCircle, LogOut, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   fetchInventory,
@@ -7,6 +7,7 @@ import {
   type InventoryProduct,
   type InventorySize,
   saveInventory,
+  setProductVisibility,
 } from '../lib/adminApi';
 import { SmartImage } from './SmartImage';
 import { Button } from './ui/button';
@@ -88,6 +89,8 @@ function InventoryMobileCard({
   onInventoryDraft,
   onMetadataDraft,
   onDelete,
+  onToggleVisibility,
+  visibilityBusy,
 }: {
   product: InventoryProduct;
   inventoryDrafts: InventoryDrafts;
@@ -98,6 +101,8 @@ function InventoryMobileCard({
   onInventoryDraft: (product: InventoryProduct, size: InventorySize, value: string) => void;
   onMetadataDraft: SetMetadataDraft;
   onDelete: (product: InventoryProduct) => void;
+  onToggleVisibility: (product: InventoryProduct) => void;
+  visibilityBusy: boolean;
 }) {
   const metadata = metadataDrafts[product.productId] ?? {};
   const displayName = metadata.name ?? product.name;
@@ -199,7 +204,7 @@ function InventoryMobileCard({
       </details>
 
       {hasDraft && <p className="mt-3 text-sm text-amber-200">Unsaved changes for this product.</p>}
-      <button type="button" onClick={() => onDelete(product)} disabled={saving} className="mt-3 rounded-lg border border-red-400/30 px-3 py-2 text-sm text-red-200 hover:bg-red-400/10 disabled:opacity-50">Delete</button>
+      <div className="mt-3 flex flex-wrap items-center gap-2"><button type="button" onClick={() => onToggleVisibility(product)} disabled={saving || visibilityBusy} aria-pressed={product.isVisible} title={product.isVisible ? 'Visible on website' : 'Hidden from website'} className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 py-2 text-sm disabled:opacity-50 ${product.isVisible ? 'border-emerald-400/30 text-emerald-200' : 'border-amber-400/30 text-amber-200'}`}>{visibilityBusy ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : product.isVisible ? <Eye size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />}{product.isVisible ? 'Visible on website' : 'Hidden from website'}</button><button type="button" onClick={() => onDelete(product)} disabled={saving || visibilityBusy} className="rounded-lg border border-red-400/30 px-3 py-2 text-sm text-red-200 hover:bg-red-400/10 disabled:opacity-50">Delete</button></div>
     </article>
   );
 }
@@ -221,6 +226,7 @@ export function InventoryManagement({ adminEmail, onSignOut, onExit, onOpenOrder
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [visibilityUpdatingId, setVisibilityUpdatingId] = useState<string | null>(null);
   const [productToDelete, setProductToDelete] = useState<InventoryProduct | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -320,6 +326,23 @@ export function InventoryManagement({ adminEmail, onSignOut, onExit, onOpenOrder
     finally { setDeletingId(null); }
   };
 
+  const toggleVisibility = async (product: InventoryProduct) => {
+    if (saving || deletingId || visibilityUpdatingId) return;
+    const nextVisibility = !product.isVisible;
+    setVisibilityUpdatingId(product.productId);
+    setError(null);
+    setNotice(null);
+    try {
+      await setProductVisibility(product.productId, nextVisibility);
+      setProducts((current) => current.map((item) => item.productId === product.productId ? { ...item, isVisible: nextVisibility } : item));
+      setNotice(`${product.name} is now ${nextVisibility ? 'visible on' : 'hidden from'} the website.`);
+    } catch (visibilityError) {
+      setError(visibilityError instanceof Error ? visibilityError.message : 'Unable to update product visibility. Try again.');
+    } finally {
+      setVisibilityUpdatingId(null);
+    }
+  };
+
   const saveChanges = async () => {
     if (saving || pendingCount === 0) return;
     if (invalid.size > 0) {
@@ -414,7 +437,7 @@ export function InventoryManagement({ adminEmail, onSignOut, onExit, onOpenOrder
             const metadata = metadataDrafts[product.productId] ?? {};
             const displayName = metadata.name ?? product.name;
             const displayPrice = metadata.price ?? (product.price === null ? '' : String(product.price));
-            return <tr key={product.productId} className={`border-b border-white/[0.07] ${hasDraft ? 'bg-amber-300/[0.045]' : 'hover:bg-white/[0.025]'}`}><td className="sticky left-0 z-[1] bg-[var(--admin-panel)] px-5 py-3 align-top"><div className="flex min-w-0 gap-3"><div className="h-12 w-12 shrink-0 overflow-hidden rounded-md bg-black/30"><SmartImage src={product.image} alt={product.name} fallbackLabel="No image" className="h-full w-full object-cover text-[8px]" /></div><div className="min-w-0 flex-1"><input aria-label={`${product.name} product name`} value={displayName} onChange={(event) => setMetadataDraft(product, 'name', event.target.value)} disabled={saving || !product.nameField} className={`h-9 w-full rounded-md border bg-[var(--admin-ground)] px-2.5 text-sm font-medium text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${invalid.has(draftKey(product.productId, 'name')) ? 'border-red-400' : 'border-white/15 focus:border-white/50'}`} /><p className="mt-1 text-xs text-zinc-500">{product.collectionName}{!product.nameField && ' · name field needs migration'}{!product.editable && ' · stock field needs migration'}</p>{hasDraft && <p className="mt-1 text-xs text-amber-200">Unsaved change</p>}<button type="button" disabled={saving || Boolean(deletingId)} onClick={() => setProductToDelete(product)} className="mt-2 rounded-lg border border-red-400/30 px-2 py-1 text-xs text-red-200 hover:bg-red-400/10 disabled:opacity-50">Delete</button></div></div></td><td className="px-3 py-3 align-top"><input aria-label={`${product.name} price`} value={displayPrice} onChange={(event) => setMetadataDraft(product, 'price', event.target.value)} disabled={saving} inputMode="decimal" className={`h-9 w-full rounded-md border bg-[var(--admin-ground)] px-2 text-right text-sm text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${invalid.has(draftKey(product.productId, 'price')) ? 'border-red-400' : 'border-white/15 focus:border-white/50'}`} /></td>{(['latest', 'hero', 'couple'] as const).map((field) => { const value = metadata[field] ?? product.flags[field]; return <td key={field} className="px-3 py-3 align-top"><select aria-label={`${product.name} ${field}`} value={value ? 'yes' : 'no'} onChange={(event) => setMetadataDraft(product, field, event.target.value === 'yes')} disabled={saving} className="h-9 w-full rounded-md border border-white/15 bg-[var(--admin-ground)] px-2 text-sm text-white outline-none focus:border-white/50 disabled:cursor-not-allowed disabled:opacity-50"><option value="yes">Yes</option><option value="no">No</option></select></td>; })}{INVENTORY_SIZES.map((size) => { const saved = product.sizes[size]; const value = visibleQuantity(product, inventoryDrafts, size); const inputInvalid = invalid.has(draftKey(product.productId, size)); const changed = value !== saved && value !== String(saved ?? ''); return <td key={size} className="px-2 py-3 text-center">{saved === null ? <span className="text-zinc-600" title="Size not configured">—</span> : <input aria-label={`${product.name}, ${size} stock`} value={value ?? ''} onChange={(event) => setInventoryDraft(product, size, event.target.value)} disabled={saving || !product.editable} inputMode="numeric" className={`h-9 w-16 rounded-md border bg-[var(--admin-ground)] px-2 text-center text-sm text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${inputInvalid ? 'border-red-400' : changed ? 'border-amber-300 bg-amber-300/10' : saved === 0 ? 'border-red-400/40 text-red-200' : 'border-white/15 focus:border-white/50'}`} />}</td>; })}<td className="px-5 py-4 text-right font-semibold text-zinc-100">{total}</td></tr>;
+            return <tr key={product.productId} className={`border-b border-white/[0.07] ${hasDraft ? 'bg-amber-300/[0.045]' : 'hover:bg-white/[0.025]'}`}><td className="sticky left-0 z-[1] bg-[var(--admin-panel)] px-5 py-3 align-top"><div className="flex min-w-0 gap-3"><div className="h-12 w-12 shrink-0 overflow-hidden rounded-md bg-black/30"><SmartImage src={product.image} alt={product.name} fallbackLabel="No image" className="h-full w-full object-cover text-[8px]" /></div><div className="min-w-0 flex-1"><input aria-label={`${product.name} product name`} value={displayName} onChange={(event) => setMetadataDraft(product, 'name', event.target.value)} disabled={saving || !product.nameField} className={`h-9 w-full rounded-md border bg-[var(--admin-ground)] px-2.5 text-sm font-medium text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${invalid.has(draftKey(product.productId, 'name')) ? 'border-red-400' : 'border-white/15 focus:border-white/50'}`} /><p className="mt-1 text-xs text-zinc-500">{product.collectionName}{!product.nameField && ' · name field needs migration'}{!product.editable && ' · stock field needs migration'}</p>{hasDraft && <p className="mt-1 text-xs text-amber-200">Unsaved change</p>}<div className="mt-2 flex flex-wrap gap-2"><button type="button" disabled={saving || Boolean(deletingId) || visibilityUpdatingId !== null} onClick={() => void toggleVisibility(product)} aria-pressed={product.isVisible} title={product.isVisible ? 'Visible on website' : 'Hidden from website'} className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs disabled:opacity-50 ${product.isVisible ? 'border-emerald-400/30 text-emerald-200' : 'border-amber-400/30 text-amber-200'}`}>{visibilityUpdatingId === product.productId ? <LoaderCircle size={13} className="animate-spin" aria-hidden="true" /> : product.isVisible ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}{product.isVisible ? 'Visible on website' : 'Hidden from website'}</button><button type="button" disabled={saving || Boolean(deletingId) || visibilityUpdatingId !== null} onClick={() => setProductToDelete(product)} className="rounded-lg border border-red-400/30 px-2 py-1 text-xs text-red-200 hover:bg-red-400/10 disabled:opacity-50">Delete</button></div></div></div></td><td className="px-3 py-3 align-top"><input aria-label={`${product.name} price`} value={displayPrice} onChange={(event) => setMetadataDraft(product, 'price', event.target.value)} disabled={saving} inputMode="decimal" className={`h-9 w-full rounded-md border bg-[var(--admin-ground)] px-2 text-right text-sm text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${invalid.has(draftKey(product.productId, 'price')) ? 'border-red-400' : 'border-white/15 focus:border-white/50'}`} /></td>{(['latest', 'hero', 'couple'] as const).map((field) => { const value = metadata[field] ?? product.flags[field]; return <td key={field} className="px-3 py-3 align-top"><select aria-label={`${product.name} ${field}`} value={value ? 'yes' : 'no'} onChange={(event) => setMetadataDraft(product, field, event.target.value === 'yes')} disabled={saving} className="h-9 w-full rounded-md border border-white/15 bg-[var(--admin-ground)] px-2 text-sm text-white outline-none focus:border-white/50 disabled:cursor-not-allowed disabled:opacity-50"><option value="yes">Yes</option><option value="no">No</option></select></td>; })}{INVENTORY_SIZES.map((size) => { const saved = product.sizes[size]; const value = visibleQuantity(product, inventoryDrafts, size); const inputInvalid = invalid.has(draftKey(product.productId, size)); const changed = value !== saved && value !== String(saved ?? ''); return <td key={size} className="px-2 py-3 text-center">{saved === null ? <span className="text-zinc-600" title="Size not configured">—</span> : <input aria-label={`${product.name}, ${size} stock`} value={value ?? ''} onChange={(event) => setInventoryDraft(product, size, event.target.value)} disabled={saving || !product.editable} inputMode="numeric" className={`h-9 w-16 rounded-md border bg-[var(--admin-ground)] px-2 text-center text-sm text-white outline-none disabled:cursor-not-allowed disabled:opacity-50 ${inputInvalid ? 'border-red-400' : changed ? 'border-amber-300 bg-amber-300/10' : saved === 0 ? 'border-red-400/40 text-red-200' : 'border-white/15 focus:border-white/50'}`} />}</td>; })}<td className="px-5 py-4 text-right font-semibold text-zinc-100">{total}</td></tr>;
           })}</tbody></table></div></div>
 
         <div className="space-y-4 lg:hidden">
@@ -435,6 +458,8 @@ export function InventoryManagement({ adminEmail, onSignOut, onExit, onOpenOrder
                 onInventoryDraft={setInventoryDraft}
                 onMetadataDraft={setMetadataDraft}
                 onDelete={setProductToDelete}
+                onToggleVisibility={(item) => void toggleVisibility(item)}
+                visibilityBusy={visibilityUpdatingId === product.productId}
               />
             ))
           )}

@@ -1330,6 +1330,9 @@ async function resolveCheckoutItems(items, resolveProduct = resolveProductFromFi
     if (!product) {
       throw checkoutValidationError(404, `Product not found: "${productId}".`);
     }
+    if (product.data.isVisible === false) {
+      throw checkoutValidationError(404, `Product not found: "${productId}".`);
+    }
 
     const couple = isCoupleProduct(product.data);
     const selectedMensSize = couple ? normalizeSize(item.mensSize ?? item.selectedMensSize) : null;
@@ -1485,6 +1488,7 @@ function inventoryProductResponse(collectionName, document) {
         : document.id,
     nameField: hasName ? 'name' : hasTitle ? 'title' : null,
     image: typeof data.img1 === 'string' ? data.img1.trim() : '',
+    isVisible: data.isVisible !== false,
     price: typeof data.price === 'number' && Number.isFinite(data.price)
       ? data.price
       : typeof data.price === 'string' && data.price.trim() && Number.isFinite(Number(data.price))
@@ -1673,6 +1677,32 @@ app.post('/api/admin/inventory', async (req, res) => {
   return res.status(failed.length ? 207 : 200).json({ success: failed.length === 0, successful, failed });
 });
 
+app.post('/api/admin/inventory/visibility', async (req, res) => {
+  if (!db) return res.status(503).json({ success: false, message: 'Inventory is unavailable because the database is not configured.' });
+  const productId = typeof req.body?.productId === 'string' ? req.body.productId.trim() : '';
+  const isVisible = req.body?.isVisible;
+  if (!productId || productId.length > 250 || productId.includes('/') || typeof isVisible !== 'boolean') {
+    return res.status(400).json({ success: false, message: 'Provide a valid product ID and a boolean visibility value.' });
+  }
+  try {
+    const product = await resolveProductFromFirestore(productId);
+    if (!product || product.selectedSize || !(await inventoryCollectionNames()).includes(product.collectionName)) {
+      return res.status(404).json({ success: false, message: 'Product not found. Refresh inventory.' });
+    }
+    const reference = db.collection(product.collectionName).doc(product.docId);
+    await db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(reference);
+      if (!snapshot.exists) throw new Error('product-not-found');
+      transaction.update(reference, { isVisible });
+    });
+    return res.status(200).json({ success: true, productId, isVisible });
+  } catch (error) {
+    if (error.message === 'product-not-found') return res.status(404).json({ success: false, message: 'Product not found. Refresh inventory.' });
+    console.error(`[Admin Inventory] Failed to update visibility for ${productId}:`, error.message);
+    return res.status(500).json({ success: false, message: 'Unable to update product visibility.' });
+  }
+});
+
 function parseNewProductSizes(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const sizes = {};
@@ -1795,6 +1825,7 @@ app.post('/api/admin/products', async (req, res) => {
     const data = {
       name,
       price,
+      isVisible: true,
       latest: latest ? 'yes' : 'no',
       hero: hero ? 'yes' : 'no',
       couple: couple ? 'yes' : 'no',

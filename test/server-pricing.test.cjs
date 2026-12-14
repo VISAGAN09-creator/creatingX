@@ -3,7 +3,7 @@ const os = require('node:os');
 const test = require('node:test');
 const originalCwd = process.cwd();
 process.chdir(os.tmpdir());
-const { calculateCheckoutPricing, coupleStockAdapters, paidOrderItem, parseNewProductSizes, pendingOrderItem } = require('../server.cjs');
+const { calculateCheckoutPricing, coupleStockAdapters, paidOrderItem, parseNewProductSizes, pendingOrderItem, resolveCheckoutItems } = require('../server.cjs');
 process.chdir(originalCwd);
 
 test('charges a ₹1.00 server-resolved item as ₹1.00 with free shipping', () => {
@@ -39,6 +39,26 @@ test('does not accept a client-claimed total in place of resolved line totals', 
 
   assert.equal(pricing.totalAmount, 1);
   assert.notEqual(pricing.totalAmount, untrustedRequest.totalAmount);
+});
+
+test('rejects hidden products at the server checkout boundary', async () => {
+  await assert.rejects(
+    resolveCheckoutItems([{ id: 'products-hidden-tee', quantity: 1, size: 'M' }], async () => ({
+      collectionName: 'products', docId: 'hidden-tee', selectedSize: null,
+      data: { name: 'Hidden tee', price: 499, sizes: { M: 2 }, isVisible: false },
+    })),
+    { statusCode: 404 },
+  );
+});
+
+test('keeps legacy products without a visibility field purchasable', async () => {
+  const [item] = await resolveCheckoutItems([{ id: 'products-legacy-tee', quantity: 1, size: 'M' }], async () => ({
+    collectionName: 'products', docId: 'legacy-tee', selectedSize: null,
+    data: { name: 'Legacy tee', price: 499, sizes: { M: 2 } },
+  }));
+  assert.equal(item.name, 'Legacy tee');
+  assert.equal(item.price, 499);
+  assert.equal(item.selectedSize, 'M');
 });
 
 test('calculates the payment amount from refreshed Firestore prices for multiple items', () => {
