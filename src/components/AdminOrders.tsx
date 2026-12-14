@@ -23,6 +23,7 @@ type AdminOrdersProps = {
   onExit: () => void;
   onOpenInventory: () => void;
   onOpenHero: () => void;
+  onOpenStocks: () => void;
 };
 
 const statusLabels: Record<FulfillmentStatus, string> = {
@@ -70,7 +71,7 @@ function downloadOrdersCsv(orders: AdminOrder[]) {
   URL.revokeObjectURL(url);
 }
 
-export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory, onOpenHero }: AdminOrdersProps) {
+export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory, onOpenHero, onOpenStocks }: AdminOrdersProps) {
   const [filter, setFilter] = useState<AdminOrderFilter>('production');
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [pending, setPending] = useState<Record<string, FulfillmentStatus>>({});
@@ -319,6 +320,7 @@ export function AdminOrders({ adminEmail, onSignOut, onExit, onOpenInventory, on
               <ShieldCheck size={15} aria-hidden="true" /> VARATAAA administration
             </div>
           <nav aria-label="Administration"><button type="button" onClick={onOpenHero} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Hero Section</button><button type="button" onClick={onOpenInventory} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Inventory</button>
+             <button type="button" onClick={onOpenStocks} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Inventory-Stocks</button>
             <button type="button" onClick={onExit} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">Storefront</button>
             <button type="button" onClick={() => void onSignOut()} className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-zinc-300 transition hover:border-white/35 hover:text-white">
               <LogOut size={15} aria-hidden="true" /> Sign out

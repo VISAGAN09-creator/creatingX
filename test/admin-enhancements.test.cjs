@@ -53,6 +53,12 @@ test('admin mutations reject unauthenticated requests before reaching Firestore'
   try {
     const base = `http://127.0.0.1:${server.address().port}`;
     for (const [method, url] of [
+      ['GET', '/api/admin/inventory-stocks'],
+      ['POST', '/api/admin/inventory-stocks'],
+      ['PUT', '/api/admin/inventory-stocks/order'],
+      ['PUT', '/api/admin/inventory-stocks/type/colors'],
+      ['DELETE', '/api/admin/inventory-stocks/type/colors/color'],
+      ['DELETE', '/api/admin/inventory-stocks/type'],
       ['POST', '/api/admin/product-collections'],
       ['POST', '/api/admin/inventory/visibility'],
       ['DELETE', '/api/admin/products/products/example'],
@@ -61,7 +67,7 @@ test('admin mutations reject unauthenticated requests before reaching Firestore'
       ['GET', '/api/admin/hero'],
       ['PUT', '/api/admin/hero'],
     ]) {
-      const response = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, ...(method === 'POST' ? { body: JSON.stringify({ name: 'Example' }) } : {}) });
+      const response = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, ...(['POST', 'PUT', 'DELETE'].includes(method) ? { body: JSON.stringify({ name: 'Example', version: 1, orderVersion: 1, typeIds: [], changes: [] }) } : {}) });
       assert.equal(response.status, 401);
     }
   } finally {

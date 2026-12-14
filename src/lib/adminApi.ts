@@ -168,6 +168,56 @@ export type FulfillmentSaveResult = {
   failed: Array<{ orderId: string | null; message: string }>;
 };
 
+export const INVENTORY_STOCK_SIZES = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'] as const;
+export type InventoryStockSize = (typeof INVENTORY_STOCK_SIZES)[number];
+export type InventoryStockType = { id: string; name: string; sortOrder: number; version: number; totalStock: number; deleting?: boolean };
+export type InventoryStockColor = { id: string; name: string; quantities: Record<InventoryStockSize, number>; version: number };
+
+export async function fetchInventoryStockTypes() {
+  const { body } = await adminFetch('/admin/inventory-stocks');
+  const result = body as { success?: boolean; types?: InventoryStockType[]; orderVersion?: number } | null;
+  if (!result?.success || !Array.isArray(result.types) || !Number.isSafeInteger(result.orderVersion)) throw new Error('Unable to load Inventory-Stocks.');
+  return { types: result.types, orderVersion: result.orderVersion! };
+}
+
+export async function createInventoryStockType(name: string) {
+  return adminFetch('/admin/inventory-stocks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+}
+
+export async function renameInventoryStockType(type: InventoryStockType, name: string) {
+  return adminFetch(`/admin/inventory-stocks/${encodeURIComponent(type.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, version: type.version }) });
+}
+
+export async function reorderInventoryStockTypes(typeIds: string[], orderVersion: number) {
+  return adminFetch('/admin/inventory-stocks/order', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ typeIds, orderVersion }) });
+}
+
+export async function deleteInventoryStockType(type: InventoryStockType) {
+  return adminFetch(`/admin/inventory-stocks/${encodeURIComponent(type.id)}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: type.version }) });
+}
+
+export async function fetchInventoryStockColors(typeId: string, signal?: AbortSignal) {
+  const { body } = await adminFetch(`/admin/inventory-stocks/${encodeURIComponent(typeId)}/colors`, { signal });
+  const result = body as { success?: boolean; colors?: InventoryStockColor[]; type?: InventoryStockType } | null;
+  if (!result?.success || !Array.isArray(result.colors) || !result.type) throw new Error('Unable to load color stock.');
+  return { type: result.type, colors: result.colors };
+}
+
+export async function saveInventoryStockColors(typeId: string, changes: Array<{ id?: string; version?: number; name: string; quantities: Record<InventoryStockSize, number> }>) {
+  const { body } = await adminFetch(`/admin/inventory-stocks/${encodeURIComponent(typeId)}/colors`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ changes }),
+  });
+  const result = body as { success?: boolean; colors?: InventoryStockColor[] } | null;
+  if (!result?.success || !Array.isArray(result.colors)) throw new Error('Unable to save Inventory-Stocks changes.');
+  return result.colors;
+}
+
+export async function deleteInventoryStockColor(typeId: string, color: InventoryStockColor) {
+  return adminFetch(`/admin/inventory-stocks/${encodeURIComponent(typeId)}/colors/${encodeURIComponent(color.id)}`, {
+    method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: color.version }),
+  });
+}
+
 const cooldowns = new Map<string, number>();
 
 async function adminFetch(path: string, init: RequestInit = {}) {
