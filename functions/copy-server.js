@@ -1,4 +1,4 @@
-// Predeploy script: copies server.cjs, gateway/, and .env into functions/
+// Predeploy script: copies server sources, gateway/, and filtered .env into functions/
 // so the Cloud Function has access to the Express app and payment adapters.
 const fs = require('fs');
 const path = require('path');
@@ -8,6 +8,7 @@ const dest = __dirname;
 
 // Copy server.cjs
 fs.copyFileSync(path.join(root, 'server.cjs'), path.join(dest, 'server.cjs'));
+fs.copyFileSync(path.join(root, 'inventory-stocks.cjs'), path.join(dest, 'inventory-stocks.cjs'));
 fs.copyFileSync(path.join(root, 'customer-auth.cjs'), path.join(dest, 'customer-auth.cjs'));
 fs.copyFileSync(path.join(root, 'shipping.cjs'), path.join(dest, 'shipping.cjs'));
 fs.copyFileSync(path.join(root, 'shipping-rates.json'), path.join(dest, 'shipping-rates.json'));

@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 require('dotenv').config();
 const admin = require('firebase-admin');
 const gateway = require('./gateway/index.cjs');
+const { registerInventoryStocksRoutes } = require('./inventory-stocks.cjs');
 
 let db = null;
 
@@ -336,6 +337,11 @@ app.use('/api/verify-payment', paymentLimiter);
 // Keep all current and future administrator endpoints behind the same token
 // and role verification boundary.
 app.use('/api/admin', adminAuthGuard, requireAdmin, limitAdminOperation);
+registerInventoryStocksRoutes(app, {
+  getDatabase: () => db,
+  serverTimestamp: () => admin.firestore.FieldValue.serverTimestamp(),
+  documentIdField: admin.firestore.FieldPath.documentId(),
+});
 
 const customerAuth = require('./customer-auth.cjs').createCustomerAuth({
   database: db,

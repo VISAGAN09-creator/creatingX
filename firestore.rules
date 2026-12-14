@@ -23,6 +23,7 @@ service cloud.firestore {
         && collectionName != 'orders_out_for_delivery'
         && collectionName != 'orders_delivered'
         && collectionName != 'deletedPaymentOrders'
+        && collectionName != 'inventoryStocks'
         && !(collectionName in ['assets', '_config'])
         && (collectionName in ['products', 'TOTD', 'lookbook'] || registeredCatalog(collectionName));
       allow write: if false;
@@ -40,6 +41,15 @@ service cloud.firestore {
     // Read and write operations must go through the secure backend server via Admin SDK.
     match /orders/{document} {
       allow read, write: if false;
+    }
+
+    // Inventory-Stocks is private physical stock, separate from catalog data.
+    // Admin access is served through token-verified server routes only.
+    match /inventoryStocks/{typeId} {
+      allow read, write: if false;
+      match /colors/{colorId} {
+        allow read, write: if false;
+      }
     }
 
     // Customer data is served by UID-authorized APIs; all client writes stay denied.

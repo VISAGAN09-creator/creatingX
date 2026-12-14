@@ -13,6 +13,7 @@ import { LatestDrop } from './components/LatestDrop';
 import { LiquidCanvas } from './components/LiquidCanvas';
 import { Lookbook } from './components/Lookbook';
 import { Navbar } from './components/Navbar';
+import { NotFoundPage } from './components/NotFoundPage';
 import { ProductDetailsPage } from './components/ProductDetailsPage';
 import { ProductViewingPage } from './components/ProductViewingPage';
 import { PaymentReturnPage } from './components/PaymentReturnPage';
@@ -79,6 +80,17 @@ export default function App() {
       router.productReturnPage === 'totd'
     );
   }, [selectedProduct, catalog.totdProducts, router.productReturnPage]);
+
+  const selectedProductStatus = router.selectedProductId?.startsWith('totd-')
+    ? catalog.totdStatus
+    : catalog.catalogStatus;
+  const selectedProductIsMissing = router.activePage === 'productDetail'
+    && !selectedProduct
+    && selectedProductStatus === 'ready';
+
+  if (router.activePage === 'notFound' || selectedProductIsMissing) {
+    return <NotFoundPage />;
+  }
 
   // ---- Cross-concern handler: checkout closes cart drawer, then navigates --
   const handleOpenCheckout = () => {

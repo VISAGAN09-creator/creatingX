@@ -36,11 +36,23 @@ test('analytics starts only once after affirmative consent', async () => {
 
 test('product links handle malformed encoding and preserve encoded identifiers', () => {
   const location = { pathname: '/', hash: '#product-%' };
-  const router = load('hooks/useRouter.ts', {}, {window: {location}}, '\nexport { pageFromHash, productIdFromHash };');
-  assert.equal(router.pageFromHash(), 'products');
+  const router = load('hooks/useRouter.ts', { '../config/features': { CUSTOMIZER_ENABLED: true, TOTD_ENABLED: true } }, {window: {location}}, '\nexport { pageFromHash, productIdFromHash, pageFromPathname };');
+  assert.equal(router.pageFromHash(), 'notFound');
   location.hash = '#product-a%20b';
   assert.equal(router.pageFromHash(), 'productDetail');
   assert.equal(router.productIdFromHash(), 'a b');
+});
+
+test('path routing keeps the mounted home, policy, and admin routes and rejects unknown paths', () => {
+  const router = load('hooks/useRouter.ts', {}, { window: { location: { pathname: '/', hash: '' } } }, '\nexport { pageFromPathname };');
+
+  assert.equal(router.pageFromPathname('/varataaa/'), null);
+  assert.equal(router.pageFromPathname('/varataaa'), null);
+  assert.equal(router.pageFromPathname('/'), null);
+  assert.equal(router.pageFromPathname('/varataaa/privacy-policy'), 'privacy-policy');
+  assert.equal(router.pageFromPathname('/varataaa/admin'), 'admin');
+  assert.equal(router.pageFromPathname('/varataaa/admin/unknown-route'), 'notFound');
+  assert.equal(router.pageFromPathname('/varataaa/efssfdrgfr'), 'notFound');
 });
 
 test('refresh without a payment callback opens the owner-authorized order view', () => {

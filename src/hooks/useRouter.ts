@@ -8,7 +8,7 @@ import { mainWebsiteSectionPath } from '../utils/sitePaths';
 // ============================================================================
 // Page types supported by the application router.
 // ============================================================================
-export type AppPage = 'home' | 'products' | 'productDetail' | 'checkout' | 'totd' | 'customize' | 'paymentReturn' | 'admin' | 'login' | 'account' | 'orders' | 'terms-and-conditions' | 'privacy-policy' | 'refund-policy' | 'shipping-policy';
+export type AppPage = 'home' | 'products' | 'productDetail' | 'checkout' | 'totd' | 'customize' | 'paymentReturn' | 'admin' | 'notFound' | 'login' | 'account' | 'orders' | 'terms-and-conditions' | 'privacy-policy' | 'refund-policy' | 'shipping-policy';
 
 /** Pages the user can "return to" after viewing a product detail page. */
 type ReturnablePage = 'home' | 'products' | 'totd' | 'customize';
@@ -35,18 +35,20 @@ function routerMetadata(value: unknown = window.history.state) {
   return historyState(value).varataaaRouter;
 }
 
-function isAdminPath() {
-  const pathname = window.location.pathname.replace(/\/+$/, '');
-  return pathname === '/admin' || pathname === '/varataaa/admin';
-}
+function pageFromPathname(pathnameValue: string): AppPage | null {
+  const pathname = pathnameValue.replace(/\/+$/, '') || '/';
+  if (pathname === '/' || pathname === '/varataaa') return null;
 
-function policyPageFromPath(): Extract<AppPage, 'terms-and-conditions' | 'privacy-policy' | 'refund-policy' | 'shipping-policy'> | null {
-  const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
-  const base = pathname.startsWith('/varataaa/') ? '/varataaa' : '';
-  const slug = pathname.slice(base.length + 1);
-  return ['terms-and-conditions', 'privacy-policy', 'refund-policy', 'shipping-policy'].includes(slug)
-    ? slug as Extract<AppPage, 'terms-and-conditions' | 'privacy-policy' | 'refund-policy' | 'shipping-policy'>
-    : null;
+  const routePath = pathname.startsWith('/varataaa/') ? pathname.slice('/varataaa'.length) : pathname;
+  if (routePath === '/admin') return 'admin';
+  if (routePath.startsWith('/admin/')) return 'notFound';
+
+  const policyPages = ['terms-and-conditions', 'privacy-policy', 'refund-policy', 'shipping-policy'] as const;
+  const policySlug = routePath.slice(1);
+  if (policyPages.includes(policySlug as (typeof policyPages)[number])) {
+    return policySlug as (typeof policyPages)[number];
+  }
+  return 'notFound';
 }
 
 function isDisabledTotdRoute(hash: string) {
@@ -62,16 +64,15 @@ function isDisabledCustomizerRoute(hash: string) {
  */
 function pageFromHash(): AppPage {
   const hash = window.location.hash;
-  const policyPage = policyPageFromPath();
-  if (policyPage) return policyPage;
-  if (isAdminPath()) return 'admin';
+  const pathPage = pageFromPathname(window.location.pathname);
+  if (pathPage) return pathPage;
   const accountPage = hash.split('?')[0].slice(1);
   if (accountPage === 'login' || accountPage === 'account' || accountPage === 'orders') return accountPage;
   if (isDisabledTotdRoute(hash)) return 'home';
   if (hash === '#checkout') return 'checkout';
   if (hash === '#admin') return 'admin';
   if (hash.startsWith('#payment-return')) return 'paymentReturn';
-  if (hash.startsWith('#product-')) return productIdFromHash() ? 'productDetail' : 'products';
+  if (hash.startsWith('#product-')) return productIdFromHash() ? 'productDetail' : 'notFound';
   if (hash === '#totd') return 'totd';
   if (hash === '#products') return 'products';
   if (hash === '#customize' && CUSTOMIZER_ENABLED) return 'customize';
@@ -186,19 +187,12 @@ export function useRouter(): UseRouterReturn {
       const hash = window.location.hash;
       const metadata = routerMetadata(stateValue);
 
-      const policyPage = policyPageFromPath();
-      if (policyPage) {
+      const pathPage = pageFromPathname(window.location.pathname);
+      if (pathPage) {
         setSelectedProductId(null);
         setSelectedCatalogFilter(null);
-        setActivePage(policyPage);
+        setActivePage(pathPage);
         if (restoreScroll) setScrollToRestore(metadata?.scrollY ?? 0);
-        return;
-      }
-
-      if (isAdminPath()) {
-        setSelectedProductId(null);
-        setSelectedCatalogFilter(null);
-        setActivePage('admin');
         return;
       }
 
@@ -234,7 +228,7 @@ export function useRouter(): UseRouterReturn {
         setSelectedProductId(id);
         const originPage = returnablePage(metadata?.origin?.page);
         if (originPage) setProductReturnPage(originPage);
-        setActivePage(id ? 'productDetail' : 'products');
+        setActivePage(id ? 'productDetail' : 'notFound');
       } else if (hash === '#totd') {
         setSelectedProductId(null);
         setSelectedCatalogFilter(null);

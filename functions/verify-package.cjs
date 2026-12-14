@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
-for (const file of ['server.cjs', 'customer-auth.cjs', 'shipping.cjs', 'shipping-rates.json', 'gateway/index.cjs', 'gateway/razorpay.cjs']) {
+for (const file of ['server.cjs', 'inventory-stocks.cjs', 'customer-auth.cjs', 'shipping.cjs', 'shipping-rates.json', 'gateway/index.cjs', 'gateway/razorpay.cjs']) {
   assert.deepEqual(
     fs.readFileSync(path.join(__dirname, file)),
     fs.readFileSync(path.join(root, file)),
@@ -26,10 +26,15 @@ try {
   process.chdir(originalCwd);
 }
 
-for (const route of ['/api/checkout-preview', '/api/create-order', '/api/verify-payment', '/api/razorpay-webhook', '/api/admin/orders/:orderId/recover', '/api/admin/orders/:orderId/resend-email', '/api/customer/send-code', '/api/customer/verify-code']) {
+for (const [route, method] of [
+  ['/api/checkout-preview', 'post'], ['/api/create-order', 'post'], ['/api/verify-payment', 'post'], ['/api/razorpay-webhook', 'post'],
+  ['/api/admin/orders/:orderId/recover', 'post'], ['/api/admin/orders/:orderId/resend-email', 'post'],
+  ['/api/admin/inventory-stocks', 'post'], ['/api/admin/inventory-stocks/:typeId/colors', 'put'],
+  ['/api/customer/send-code', 'post'], ['/api/customer/verify-code', 'post'],
+]) {
   assert.ok(
-    app.router.stack.some((layer) => layer.route?.path === route && layer.route.methods.post),
-    `Functions package is missing POST ${route}.`,
+    app.router.stack.some((layer) => layer.route?.path === route && layer.route.methods[method]),
+    `Functions package is missing ${method.toUpperCase()} ${route}.`,
   );
 }
-console.log('Functions package matches root source and registers checkout/payment routes.');
+console.log('Functions package matches root source and registers checkout, payment, and admin routes.');

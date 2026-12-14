@@ -58,12 +58,13 @@ function SizeConfiguration({ title, value, onChange, disabled }: { title: string
   );
 }
 
-export function ProductCreation({ adminEmail, onSignOut, onExit, onOpenInventory, onOpenOrders }: {
+export function ProductCreation({ adminEmail, onSignOut, onExit, onOpenInventory, onOpenOrders, onOpenStocks }: {
   adminEmail: string | null;
   onSignOut: () => Promise<void>;
   onExit: () => void;
   onOpenInventory: () => void;
   onOpenOrders: () => void;
+  onOpenStocks: () => void;
 }) {
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
@@ -160,7 +161,7 @@ export function ProductCreation({ adminEmail, onSignOut, onExit, onOpenInventory
 
   return <main className="admin-workspace relative z-[1] min-h-screen bg-[var(--admin-ground)] px-4 py-5 text-zinc-100 sm:px-7 sm:py-8 lg:px-10"><section className="mx-auto w-full max-w-6xl"><header className="admin-topbar">
           <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-zinc-500"><ShieldCheck size={15} /> VARATAAA administration</div>
-          <nav aria-label="Administration"><button type="button" onClick={onOpenInventory} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300">Inventory</button><button type="button" onClick={onOpenOrders} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300">Orders</button><button type="button" onClick={onExit} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300">Storefront</button><button type="button" onClick={() => void onSignOut()} className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-zinc-300"><LogOut size={15} />Sign out</button></nav>
+          <nav aria-label="Administration"><button type="button" onClick={onOpenInventory} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300">Inventory</button><button type="button" onClick={onOpenStocks} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300">Inventory-Stocks</button><button type="button" onClick={onOpenOrders} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300">Orders</button><button type="button" onClick={onExit} className="rounded-lg border border-white/15 px-3 py-2 text-zinc-300">Storefront</button><button type="button" onClick={() => void onSignOut()} className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-zinc-300"><LogOut size={15} />Sign out</button></nav>
           <span className="max-w-[220px] truncate py-2 text-zinc-500">{adminEmail || 'Authorized administrator'}</span>
         </header>
         <div className="admin-desk">

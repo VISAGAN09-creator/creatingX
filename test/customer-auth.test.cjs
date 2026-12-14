@@ -219,8 +219,9 @@ test('HTTP customer routes deny unauthenticated reads and expose no order-write 
 
 test('rules exclude new sensitive collections from the public catalog wildcard', () => {
   const rules = require('node:fs').readFileSync(require('node:path').join(__dirname, '../firestore.rules'), 'utf8');
-  for (const collection of ['users', 'customerOtp', 'customerAuthLimits', 'orders', 'pendingOrders', 'paymentWebhookEvents']) {
+  for (const collection of ['users', 'customerOtp', 'customerAuthLimits', 'orders', 'pendingOrders', 'paymentWebhookEvents', 'inventoryStocks']) {
     assert.ok(rules.includes(`collectionName != '${collection}'`));
   }
+  assert.match(rules, /match \/inventoryStocks\/\{typeId\} \{\s+allow read, write: if false;\s+match \/colors\/\{colorId\} \{\s+allow read, write: if false;/);
   assert.doesNotMatch(rules, /allow write:\s*if true/);
 });
