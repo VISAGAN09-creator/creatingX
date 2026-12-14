@@ -1,12 +1,13 @@
-import { ArrowDown, ArrowUp, ImagePlus, LoaderCircle, LogOut, ShieldCheck, Trash2, Upload } from 'lucide-react';
-import { ChangeEvent, DragEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, ImagePlus, LoaderCircle, LogOut, RefreshCw, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import { ChangeEvent, DragEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
 import { createProduct, createProductCollection, fetchProductCollections, INVENTORY_SIZES, type InventorySize } from '../lib/adminApi';
 import { storage } from '../lib/firebase';
+import { isHeicOrHeifFile, prepareProductImageFile, prepareProductImages, PRODUCT_IMAGE_ACCEPT } from '../utils/productImageUpload';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
 
-type PendingImage = { id: string; file: File; preview: string };
+type PendingImage = { id: string; file: File; preview: string; convertedFromHeic?: boolean; originalName?: string };
 type SizeDraft = Partial<Record<InventorySize, string>>;
 
 function safeSegment(value: string) {
@@ -36,7 +37,11 @@ function validSizes(draft: SizeDraft) {
 function fileExtension(file: File) {
   const matched = /\.([a-z0-9]+)$/i.exec(file.name);
   if (matched) return matched[1].toLowerCase();
-  return file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+  if (file.type === 'image/png') return 'png';
+  if (file.type === 'image/webp') return 'webp';
+  if (file.type === 'image/gif') return 'gif';
+  if (file.type === 'image/avif') return 'avif';
+  return 'jpg';
 }
 
 function SizeConfiguration({ title, value, onChange, disabled }: { title: string; value: SizeDraft; onChange: (next: SizeDraft) => void; disabled: boolean }) {
@@ -84,10 +89,39 @@ export function ProductCreation({ adminEmail, onSignOut, onExit, onOpenInventory
   const [images, setImages] = useState<PendingImage[]>([]);
   const [uploadedUrls, setUploadedUrls] = useState<Record<string, string>>({});
   const [uploadProgress, setUploadProgress] = useState<Record<string, number>>({});
+  const [processingImages, setProcessingImages] = useState(false);
+  const [processingMessage, setProcessingMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const replaceInputRef = useRef<HTMLInputElement>(null);
+  const replaceTargetIdRef = useRef<string | null>(null);
+  const previewUrlsRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
+
+  const createPreview = useCallback((file: File) => {
+    const url = URL.createObjectURL(file);
+    previewUrlsRef.current.add(url);
+    return url;
+  }, []);
+
+  const revokePreview = useCallback((url: string) => {
+    if (previewUrlsRef.current.has(url)) {
+      previewUrlsRef.current.delete(url);
+    }
+    URL.revokeObjectURL(url);
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const activePreviews = previewUrlsRef.current;
+    return () => {
+      mountedRef.current = false;
+      activePreviews.forEach((url) => URL.revokeObjectURL(url));
+      activePreviews.clear();
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -98,16 +132,126 @@ export function ProductCreation({ adminEmail, onSignOut, onExit, onOpenInventory
   }, []);
 
   const folder = useMemo(() => `products/${safeSegment(name) || 'product'}-${documentId || 'created-on-save'}`, [documentId, name]);
-  const selectFiles = (files: FileList | File[]) => {
-    const accepted = Array.from(files).filter((file) => file.type.startsWith('image/') && file.size <= 10 * 1024 * 1024);
-    if (accepted.length !== Array.from(files).length) setError('Use image files no larger than 10 MB. Unsupported files were skipped.');
-    setImages((current) => [...current, ...accepted.map((file) => ({ id: `${file.name}-${file.lastModified}-${Math.random().toString(36).slice(2)}`, file, preview: URL.createObjectURL(file) }))]);
+  const selectFiles = async (fileList: FileList | File[]) => {
+    if (saving || processingImages) return;
+    const files = Array.from(fileList);
+    if (!files.length) return;
+    setError(null);
+    setProcessingImages(true);
+    setProcessingMessage(
+      files.some(isHeicOrHeifFile)
+        ? 'Converting HEIC/HEIF image(s) for preview and upload…'
+        : 'Validating selected image(s)…',
+    );
+    try {
+      const { accepted, errors } = await prepareProductImages(files);
+      if (!mountedRef.current) return;
+      if (accepted.length) {
+        setImages((current) => [
+          ...current,
+          ...accepted.map(({ file, convertedFromHeic, originalName }) => ({
+            id: `${file.name}-${file.lastModified}-${Math.random().toString(36).slice(2)}`,
+            file,
+            preview: createPreview(file),
+            convertedFromHeic,
+            originalName,
+          })),
+        ]);
+      }
+      if (errors.length) {
+        setError(errors.join(' '));
+      }
+    } finally {
+      if (mountedRef.current) {
+        setProcessingImages(false);
+        setProcessingMessage(null);
+      }
+    }
   };
-  const onFileChange = (event: ChangeEvent<HTMLInputElement>) => { if (event.target.files) selectFiles(event.target.files); event.target.value = ''; };
-  const onDrop = (event: DragEvent<HTMLDivElement>) => { event.preventDefault(); selectFiles(event.dataTransfer.files); };
-  const removeImage = (id: string) => setImages((current) => { const image = current.find((entry) => entry.id === id); if (image) URL.revokeObjectURL(image.preview); const next = current.filter((entry) => entry.id !== id); setUploadedUrls((urls) => { const copy = { ...urls }; delete copy[id]; return copy; }); return next; });
+  const onFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const selected = event.target.files ? Array.from(event.target.files) : [];
+    event.target.value = '';
+    if (selected.length) void selectFiles(selected);
+  };
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    if (saving || processingImages) return;
+    const dropped = Array.from(event.dataTransfer.files);
+    if (dropped.length) void selectFiles(dropped);
+  };
+  const startReplaceImage = (id: string) => {
+    if (saving || processingImages) return;
+    replaceTargetIdRef.current = id;
+    replaceInputRef.current?.click();
+  };
+  const onReplaceFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const replacement = event.target.files?.[0];
+    const targetId = replaceTargetIdRef.current;
+    event.target.value = '';
+    replaceTargetIdRef.current = null;
+    if (!replacement || !targetId || saving || processingImages) return;
+
+    setError(null);
+    setProcessingImages(true);
+    setProcessingMessage(
+      isHeicOrHeifFile(replacement)
+        ? 'Converting replacement HEIC/HEIF image for preview and upload…'
+        : 'Validating replacement image…',
+    );
+    try {
+      const prepared = await prepareProductImageFile(replacement);
+      if (!mountedRef.current) return;
+      const nextPreview = createPreview(prepared.file);
+      let replaced = false;
+      setImages((current) =>
+        current.map((entry) => {
+          if (entry.id !== targetId) return entry;
+          replaced = true;
+          revokePreview(entry.preview);
+          return {
+            ...entry,
+            file: prepared.file,
+            preview: nextPreview,
+            convertedFromHeic: prepared.convertedFromHeic,
+            originalName: prepared.originalName,
+          };
+        }),
+      );
+      if (!replaced) {
+        revokePreview(nextPreview);
+        return;
+      }
+      setUploadedUrls((urls) => {
+        const copy = { ...urls };
+        delete copy[targetId];
+        return copy;
+      });
+      setUploadProgress((progress) => {
+        const copy = { ...progress };
+        delete copy[targetId];
+        return copy;
+      });
+    } catch (replaceError) {
+      if (mountedRef.current) {
+        setError(replaceError instanceof Error ? replaceError.message : 'Unable to replace image.');
+      }
+    } finally {
+      if (mountedRef.current) {
+        setProcessingImages(false);
+        setProcessingMessage(null);
+      }
+    }
+  };
+  const removeImage = (id: string) => setImages((current) => {
+    const image = current.find((entry) => entry.id === id);
+    if (image) revokePreview(image.preview);
+    const next = current.filter((entry) => entry.id !== id);
+    setUploadedUrls((urls) => { const copy = { ...urls }; delete copy[id]; return copy; });
+    setUploadProgress((progress) => { const copy = { ...progress }; delete copy[id]; return copy; });
+    return next;
+  });
   const moveImage = (index: number, direction: -1 | 1) => setImages((current) => { const target = index + direction; if (target < 0 || target >= current.length) return current; const next = [...current]; [next[index], next[target]] = [next[target], next[index]]; return next; });
-  const reset = () => { images.forEach((image) => URL.revokeObjectURL(image.preview)); setName(''); setPrice(''); setDocumentId(''); setCollectionName(''); setLatest(false); setHero(false); setCouple(false); setSizes({}); setMensSizes({}); setWomensSizes({}); setImages([]); setUploadedUrls({}); setUploadProgress({}); setError(null); };
+  const reset = () => { images.forEach((image) => revokePreview(image.preview)); setName(''); setPrice(''); setDocumentId(''); setCollectionName(''); setLatest(false); setHero(false); setCouple(false); setSizes({}); setMensSizes({}); setWomensSizes({}); setImages([]); setUploadedUrls({}); setUploadProgress({}); setError(null); };
 
   const addCollection = async () => {
     if (creatingCollection) return;
@@ -129,7 +273,7 @@ export function ProductCreation({ adminEmail, onSignOut, onExit, onOpenInventory
   };
 
   const submit = async () => {
-    if (saving) return;
+    if (saving || processingImages) return;
     const parsedPrice = Number(price);
     const standard = validSizes(sizes);
     const mens = validSizes(mensSizes);
@@ -167,7 +311,7 @@ export function ProductCreation({ adminEmail, onSignOut, onExit, onOpenInventory
         <div className="admin-desk">
         <header className="admin-title"><h1 className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">Product Creation Center</h1><p className="mt-2 text-sm text-zinc-400">Upload images, set product details, and create inventory-ready catalog products.</p></header>
     <div className="grid gap-6 lg:grid-cols-[1fr_1.15fr]"><section className="space-y-5 rounded-xl border border-white/10 bg-[var(--admin-panel)] p-5 sm:p-6"><div className="grid gap-4 sm:grid-cols-2"><label className="grid gap-2 text-sm font-medium text-zinc-300">Product name<input value={name} disabled={saving} onChange={(event) => setName(event.target.value)} className="h-11 rounded-lg border border-white/15 bg-[var(--admin-ground)] px-3 text-white outline-none focus:border-white/50" /></label><label className="grid gap-2 text-sm font-medium text-zinc-300">Price (INR)<input value={price} disabled={saving} inputMode="decimal" onChange={(event) => setPrice(event.target.value.replace(/[^\d.]/g, ''))} className="h-11 rounded-lg border border-white/15 bg-[var(--admin-ground)] px-3 text-white outline-none focus:border-white/50" /></label></div><p className="text-xs text-zinc-500">Folder: <code>{folder}/</code></p><fieldset><div className="flex items-center justify-between gap-3"><span className="text-sm font-medium text-zinc-300">Collection</span><button type="button" disabled={saving} onClick={() => { setCollectionError(null); setCollectionDialogOpen(true); }} className="rounded-lg border border-white/20 px-3 py-1.5 text-sm text-zinc-100 hover:bg-white/10 disabled:opacity-50">Add Collection</button></div><p className="mb-3 mt-1 text-xs text-zinc-500">Products belong to one Firestore collection; select exactly one to preserve storefront filtering.</p><div className="flex flex-wrap gap-2">{collections.map((collection) => <label key={collection} className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm ${collectionName === collection ? 'border-white bg-white text-black' : 'border-white/15 text-zinc-300'}`}><input type="checkbox" checked={collectionName === collection} disabled={saving} onChange={() => setCollectionName((current) => current === collection ? '' : collection)} />{collection}</label>)}</div></fieldset><div className="grid grid-cols-3 gap-3">{([{ label: 'Latest', value: latest, set: setLatest }, { label: 'Hero', value: hero, set: setHero }, { label: 'Couple T-shirt', value: couple, set: setCouple }] as const).map((flag) => <label key={flag.label} className="grid gap-1 text-xs font-medium text-zinc-400">{flag.label}<select value={flag.value ? 'yes' : 'no'} disabled={saving} onChange={(event) => flag.set(event.target.value === 'yes')} className="h-10 rounded-lg border border-white/15 bg-[var(--admin-ground)] px-2 text-sm text-white"><option value="no">No</option><option value="yes">Yes</option></select></label>)}</div>{couple ? <div className="grid gap-4"><SizeConfiguration title="Men's T-shirt Sizes" value={mensSizes} onChange={setMensSizes} disabled={saving} /><SizeConfiguration title="Women's T-shirt Sizes" value={womensSizes} onChange={setWomensSizes} disabled={saving} /></div> : <SizeConfiguration title="Size Configuration" value={sizes} onChange={setSizes} disabled={saving} />}</section>
-    <section className="rounded-xl border border-white/10 bg-[var(--admin-panel)] p-5 sm:p-6"><div onDragOver={(event) => event.preventDefault()} onDrop={onDrop} className="grid min-h-40 place-items-center rounded-xl border border-dashed border-white/25 bg-black/20 p-6 text-center"><ImagePlus size={28} className="text-zinc-400" /><p className="mt-3 text-sm font-medium">Drag images here</p><p className="mt-1 text-xs text-zinc-500">JPG, PNG, WEBP and other image formats up to 10 MB.</p><Button type="button" variant="outline" className="mt-4 border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white" onClick={() => inputRef.current?.click()} disabled={saving}>Choose images</Button><input ref={inputRef} type="file" accept="image/*" multiple hidden onChange={onFileChange} /></div><div className="mt-5 space-y-3">{images.map((image, index) => <article key={image.id} className="flex gap-3 rounded-lg border border-white/10 bg-black/15 p-3"><img src={image.preview} alt="Selected product preview" className="h-20 w-16 rounded object-cover" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{image.file.name}</p><p className="mt-1 text-xs text-zinc-500">{Math.round(image.file.size / 1024)} KB {uploadProgress[image.id] !== undefined && `· ${uploadProgress[image.id]}%`}</p>{uploadedUrls[image.id] && <p className="mt-1 text-xs text-emerald-300">Uploaded; retained for retry.</p>}</div><div className="flex flex-col gap-1"><button type="button" disabled={saving || index === 0} onClick={() => moveImage(index, -1)} aria-label="Move image earlier" className="p-1 text-zinc-300 disabled:opacity-30"><ArrowUp size={16} /></button><button type="button" disabled={saving || index === images.length - 1} onClick={() => moveImage(index, 1)} aria-label="Move image later" className="p-1 text-zinc-300 disabled:opacity-30"><ArrowDown size={16} /></button><button type="button" disabled={saving} onClick={() => removeImage(image.id)} aria-label="Remove image" className="p-1 text-red-300"><Trash2 size={16} /></button></div></article>)}</div><div aria-live="polite" className="mt-5 space-y-3">{error && <p role="alert" className="rounded-lg border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-100">{error}</p>}{notice && <p className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">{notice}</p>}</div><Button type="button" onClick={() => void submit()} disabled={saving} className="mt-5 w-full bg-white text-black hover:bg-zinc-200">{saving ? <LoaderCircle className="mr-2 animate-spin" size={17} /> : <Upload className="mr-2" size={17} />}{saving ? 'Uploading images and saving…' : 'Upload Images & Save Product'}</Button></section></div>
+    <section className="rounded-xl border border-white/10 bg-[var(--admin-panel)] p-5 sm:p-6"><div onDragOver={(event) => event.preventDefault()} onDrop={onDrop} className="grid min-h-40 place-items-center rounded-xl border border-dashed border-white/25 bg-black/20 p-6 text-center"><ImagePlus size={28} className="text-zinc-400" /><p className="mt-3 text-sm font-medium">Drag images here</p><p className="mt-1 text-xs text-zinc-500">JPG, PNG, WEBP, HEIC, HEIF and other image formats up to 10 MB.</p><Button type="button" variant="outline" className="mt-4 border-white/20 bg-transparent text-white hover:bg-white/10 hover:text-white" onClick={() => inputRef.current?.click()} disabled={saving || processingImages}>Choose images</Button><input ref={inputRef} type="file" accept={PRODUCT_IMAGE_ACCEPT} multiple hidden onChange={onFileChange} /><input ref={replaceInputRef} type="file" accept={PRODUCT_IMAGE_ACCEPT} hidden onChange={(event) => void onReplaceFileChange(event)} /></div>{processingImages && <p role="status" className="mt-4 flex items-center gap-2 rounded-lg border border-white/15 bg-black/25 px-4 py-3 text-sm text-zinc-200"><LoaderCircle className="animate-spin" size={16} />{processingMessage || 'Processing images…'}</p>}<div className="mt-5 space-y-3">{images.map((image, index) => <article key={image.id} className="flex gap-3 rounded-lg border border-white/10 bg-black/15 p-3"><img src={image.preview} alt="Selected product preview" className="h-20 w-16 rounded object-cover" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{image.file.name}</p><p className="mt-1 text-xs text-zinc-500">{Math.round(image.file.size / 1024)} KB {image.convertedFromHeic && '· Converted from HEIC/HEIF to JPEG'} {uploadProgress[image.id] !== undefined && `· ${uploadProgress[image.id]}%`}</p>{uploadedUrls[image.id] && <p className="mt-1 text-xs text-emerald-300">Uploaded; retained for retry.</p>}</div><div className="flex flex-col gap-1"><button type="button" disabled={saving || processingImages || index === 0} onClick={() => moveImage(index, -1)} aria-label="Move image earlier" className="p-1 text-zinc-300 disabled:opacity-30"><ArrowUp size={16} /></button><button type="button" disabled={saving || processingImages || index === images.length - 1} onClick={() => moveImage(index, 1)} aria-label="Move image later" className="p-1 text-zinc-300 disabled:opacity-30"><ArrowDown size={16} /></button><button type="button" disabled={saving || processingImages} onClick={() => startReplaceImage(image.id)} aria-label="Replace image" title="Replace image" className="p-1 text-zinc-300 disabled:opacity-30"><RefreshCw size={15} /></button><button type="button" disabled={saving || processingImages} onClick={() => removeImage(image.id)} aria-label="Remove image" className="p-1 text-red-300 disabled:opacity-30"><Trash2 size={16} /></button></div></article>)}</div><div aria-live="polite" className="mt-5 space-y-3">{error && <p role="alert" className="rounded-lg border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-100">{error}</p>}{notice && <p className="rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">{notice}</p>}</div><Button type="button" onClick={() => void submit()} disabled={saving || processingImages} className="mt-5 w-full bg-white text-black hover:bg-zinc-200">{saving ? <LoaderCircle className="mr-2 animate-spin" size={17} /> : <Upload className="mr-2" size={17} />}{saving ? 'Uploading images and saving…' : 'Upload Images & Save Product'}</Button></section></div>
     <Dialog open={collectionDialogOpen} onOpenChange={(open) => { if (!creatingCollection) setCollectionDialogOpen(open); }}>
       <DialogContent className="admin-sheet border-white/15 bg-[var(--admin-panel)] text-white">
         <DialogHeader><DialogTitle>Add Collection</DialogTitle><DialogDescription className="text-zinc-400">Create a collection for this product.</DialogDescription></DialogHeader>
